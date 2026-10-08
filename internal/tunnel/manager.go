@@ -126,7 +126,7 @@ func probeOnce(ctx context.Context, client *http.Client, url string) (ready bool
 	if err != nil {
 		return false, fmt.Sprintf("request failed: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	detail = fmt.Sprintf("status %d", resp.StatusCode)
 	return resp.StatusCode < 500, detail
 }
@@ -351,7 +351,7 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 
 	done := make(chan struct{})
 	go func() {
-		cmd.Wait()
+		_ = cmd.Wait()
 		close(done)
 	}()
 

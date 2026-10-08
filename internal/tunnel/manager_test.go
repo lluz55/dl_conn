@@ -26,8 +26,8 @@ func TestScannerExtractsURL(t *testing.T) {
 		t.Fatal(err)
 	}
 	go func() {
-		w.Write([]byte(fakeTunnelOutput))
-		w.Close()
+		_, _ = w.Write([]byte(fakeTunnelOutput))
+		_ = w.Close()
 	}()
 
 	m := &Manager{
@@ -36,7 +36,7 @@ func TestScannerExtractsURL(t *testing.T) {
 		notifyURL: make(chan string, 1),
 	}
 
-	m.scanOutput(nil, r)
+	m.scanOutput(context.TODO(), r)
 
 	select {
 	case u := <-m.notifyURL:
@@ -54,8 +54,8 @@ func TestScannerIgnoresLinesWithoutURL(t *testing.T) {
 		t.Fatal(err)
 	}
 	go func() {
-		w.Write([]byte("line without url\nanother line\n"))
-		w.Close()
+		_, _ = w.Write([]byte("line without url\nanother line\n"))
+		_ = w.Close()
 	}()
 
 	m := &Manager{
@@ -64,7 +64,7 @@ func TestScannerIgnoresLinesWithoutURL(t *testing.T) {
 		notifyURL: make(chan string, 1),
 	}
 
-	m.scanOutput(nil, r)
+	m.scanOutput(context.TODO(), r)
 
 	select {
 	case <-m.notifyURL:
@@ -196,7 +196,7 @@ func TestWaitReady_OnAttemptReportsNetworkErrors(t *testing.T) {
 
 func TestShutdownNilCmd(t *testing.T) {
 	m := &Manager{}
-	err := m.Shutdown(nil)
+	err := m.Shutdown(context.TODO())
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -211,13 +211,13 @@ func TestScannerPublishesEveryNewURL(t *testing.T) {
 		t.Fatal(err)
 	}
 	go func() {
-		w.Write([]byte(fakeTunnelOutput))
-		w.Write([]byte("2024-01-01T01:00:00Z TUNNEL: https://efgh-9999-0000.trycloudflare.com\n"))
-		w.Close()
+		_, _ = w.Write([]byte(fakeTunnelOutput))
+		_, _ = w.Write([]byte("2024-01-01T01:00:00Z TUNNEL: https://efgh-9999-0000.trycloudflare.com\n"))
+		_ = w.Close()
 	}()
 
 	m := &Manager{binary: "cloudflared", port: 9099, notifyURL: make(chan string, 1)}
-	m.scanOutput(nil, r)
+	m.scanOutput(context.TODO(), r)
 
 	st := m.Status()
 	if st.URL != "https://efgh-9999-0000.trycloudflare.com" {
@@ -246,13 +246,13 @@ func TestScannerIgnoresRepeatedURL(t *testing.T) {
 		t.Fatal(err)
 	}
 	go func() {
-		w.Write([]byte(fakeTunnelOutput))
-		w.Write([]byte("2024-01-01T01:00:00Z TUNNEL: https://abcd-1234-5678.trycloudflare.com\n"))
-		w.Close()
+		_, _ = w.Write([]byte(fakeTunnelOutput))
+		_, _ = w.Write([]byte("2024-01-01T01:00:00Z TUNNEL: https://abcd-1234-5678.trycloudflare.com\n"))
+		_ = w.Close()
 	}()
 
 	m := &Manager{binary: "cloudflared", port: 9099, notifyURL: make(chan string, 1)}
-	m.scanOutput(nil, r)
+	m.scanOutput(context.TODO(), r)
 
 	<-m.notifyURL
 	select {

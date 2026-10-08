@@ -17,8 +17,8 @@ func TestRunKeygenFiles_Default(t *testing.T) {
 	dir := t.TempDir()
 	var buf, errBuf bytes.Buffer
 	opts := keygenFilesOptions{
-		dir:      dir,
-		format:   "yaml",
+		dir:    dir,
+		format: "yaml",
 	}
 
 	err := runKeygenFiles(opts, &buf, &errBuf)
@@ -213,7 +213,7 @@ func TestRunKeygenFiles_CmdStructure(t *testing.T) {
 	if flags.Lookup("from-key") == nil {
 		t.Error("expected --from-key flag")
 	}
-		if flags.Lookup("format") == nil {
+	if flags.Lookup("format") == nil {
 		t.Error("expected --format flag")
 	}
 	if flags.Lookup("dir") == nil {

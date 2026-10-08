@@ -13,7 +13,7 @@ func TestStore_InsertAndLatest(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	defer s.Close()
+	defer func() { _ = s.Close() }()
 
 	snap1 := sensors.Snapshot{
 		SampledAt: time.Now().Add(-2 * time.Minute),
@@ -58,7 +58,7 @@ func TestStore_Latest_Empty(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s.Close()
+	defer func() { _ = s.Close() }()
 	latest, err := s.Latest()
 	if err != nil {
 		t.Fatal(err)
@@ -74,7 +74,7 @@ func TestStore_Prune(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s.Close()
+	defer func() { _ = s.Close() }()
 
 	// Insert old sample.
 	old := sensors.Snapshot{SampledAt: time.Now().Add(-2 * time.Hour), UptimeSec: 1}

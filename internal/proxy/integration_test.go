@@ -71,7 +71,7 @@ func TestIntegration_FullAuthFlow(t *testing.T) {
 	// Step 2: access protected service with cookie
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte("backend reached"))
+		_, _ = w.Write([]byte("backend reached"))
 	}))
 	defer backend.Close()
 

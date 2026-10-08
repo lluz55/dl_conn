@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -193,6 +194,13 @@ type TelemetryConfig struct {
 	ExposeViaNostr  bool `mapstructure:"exposeViaNostr"`
 }
 
+// PrometheusConfig controls the optional local Prometheus scrape endpoint.
+type PrometheusConfig struct {
+	Enabled       bool   `mapstructure:"enabled"`
+	ListenAddress string `mapstructure:"listenAddress"`
+	Port          int    `mapstructure:"port"`
+}
+
 // Config is the top-level configuration.
 type Config struct {
 	Nostr        NostrConfig        `mapstructure:"nostr"`
@@ -201,6 +209,7 @@ type Config struct {
 	DynamicPorts DynamicPortsConfig `mapstructure:"dynamicPorts"`
 	Auth         AuthConfig         `mapstructure:"auth"`
 	Telemetry    TelemetryConfig    `mapstructure:"telemetry"`
+	Prometheus   PrometheusConfig   `mapstructure:"prometheus"`
 }
 
 // DefaultRelays contains public Nostr relays used when none are explicitly configured.
@@ -251,6 +260,9 @@ func Load(configPath string) (*Config, error) {
 	v.SetDefault("telemetry.intervalSeconds", 10)
 	v.SetDefault("telemetry.retentionDays", 7)
 	v.SetDefault("telemetry.exposeViaNostr", false)
+	v.SetDefault("prometheus.enabled", false)
+	v.SetDefault("prometheus.listenAddress", "127.0.0.1")
+	v.SetDefault("prometheus.port", 9102)
 
 	var cfg Config
 	if err := v.Unmarshal(&cfg); err != nil {
@@ -297,6 +309,12 @@ func parseDurations(cfg *Config) error {
 	if cfg.Telemetry.RetentionDays == 0 {
 		cfg.Telemetry.RetentionDays = 7
 	}
+	if cfg.Prometheus.ListenAddress == "" {
+		cfg.Prometheus.ListenAddress = "127.0.0.1"
+	}
+	if cfg.Prometheus.Port == 0 {
+		cfg.Prometheus.Port = 9102
+	}
 	return nil
 }
 
@@ -304,6 +322,9 @@ func parseDurations(cfg *Config) error {
 func (c *Config) Validate() error {
 	if c.Tunnel.ListenPort < 1 || c.Tunnel.ListenPort > 65535 {
 		return errors.New("tunnel.listenPort must be between 1 and 65535")
+	}
+	if err := c.Prometheus.Validate(); err != nil {
+		return err
 	}
 
 	for _, port := range c.DynamicPorts.DeniedPorts {
@@ -341,6 +362,36 @@ func (c *Config) Validate() error {
 	}
 
 	return nil
+}
+
+// Validate enforces business rules on the Prometheus listener. The endpoint is
+// intentionally local-only: cloudflared reaches the main daemon listener over
+// loopback, so metrics must live on their own loopback socket rather than rely
+// on per-request RemoteAddr checks.
+func (p PrometheusConfig) Validate() error {
+	port := p.Port
+	if port == 0 {
+		port = 9102
+	}
+	if port < 1 || port > 65535 {
+		return errors.New("prometheus.port must be between 1 and 65535")
+	}
+	addr := p.ListenAddress
+	if addr == "" {
+		addr = "127.0.0.1"
+	}
+	if !isLoopbackAddress(addr) {
+		return fmt.Errorf("prometheus.listenAddress must be a loopback address, got %q", addr)
+	}
+	return nil
+}
+
+func isLoopbackAddress(addr string) bool {
+	if strings.EqualFold(addr, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(addr)
+	return ip != nil && ip.IsLoopback()
 }
 
 // reservedRoutePrefixes lists the mux patterns cmd/dl_conn/main.go registers
@@ -514,10 +565,10 @@ func validateConfigBytes(data []byte) error {
 		return err
 	}
 	tmpPath := tmpFile.Name()
-	defer os.Remove(tmpPath)
+	defer func() { _ = os.Remove(tmpPath) }()
 
 	if _, err := tmpFile.Write(data); err != nil {
-		tmpFile.Close()
+		_ = tmpFile.Close()
 		return err
 	}
 	if err := tmpFile.Close(); err != nil {
@@ -540,26 +591,26 @@ func atomicWrite(path string, data []byte) error {
 
 	// Preserve original permissions.
 	if info, err := os.Stat(path); err == nil {
-		tmpFile.Chmod(info.Mode())
+		_ = tmpFile.Chmod(info.Mode())
 	}
 
 	if _, err := tmpFile.Write(data); err != nil {
-		tmpFile.Close()
-		os.Remove(tmpPath)
+		_ = tmpFile.Close()
+		_ = os.Remove(tmpPath)
 		return fmt.Errorf("writing temp file: %w", err)
 	}
 	if err := tmpFile.Sync(); err != nil {
-		tmpFile.Close()
-		os.Remove(tmpPath)
+		_ = tmpFile.Close()
+		_ = os.Remove(tmpPath)
 		return fmt.Errorf("fsync temp file: %w", err)
 	}
 	if err := tmpFile.Close(); err != nil {
-		os.Remove(tmpPath)
+		_ = os.Remove(tmpPath)
 		return fmt.Errorf("closing temp file: %w", err)
 	}
 
 	if err := os.Rename(tmpPath, path); err != nil {
-		os.Remove(tmpPath)
+		_ = os.Remove(tmpPath)
 		return fmt.Errorf("renaming temp file: %w", err)
 	}
 	return nil

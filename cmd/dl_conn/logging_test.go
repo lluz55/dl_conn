@@ -22,7 +22,7 @@ func TestLoggingMiddleware_AllowsWebSocketUpgrade(t *testing.T) {
 			t.Errorf("upgrade failed: %v", err)
 			return
 		}
-		defer conn.Close()
+		defer func() { _ = conn.Close() }()
 		_ = conn.WriteMessage(websocket.TextMessage, []byte("hello"))
 	})))
 	defer srv.Close()
@@ -31,7 +31,7 @@ func TestLoggingMiddleware_AllowsWebSocketUpgrade(t *testing.T) {
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
-	defer c.Close()
+	defer func() { _ = c.Close() }()
 
 	_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
 	_, msg, err := c.ReadMessage()
@@ -58,13 +58,13 @@ func TestStatusRecorder_RecordsUpgradeAndUnwraps(t *testing.T) {
 			t.Errorf("Hijack failed: %v", err)
 			return
 		}
-		conn.Close()
+		_ = conn.Close()
 	}))
 	defer srv.Close()
 
 	resp, err := http.Get(srv.URL)
 	if err == nil {
-		resp.Body.Close()
+		_ = resp.Body.Close()
 	}
 	if rec == nil || rec.status != http.StatusSwitchingProtocols {
 		t.Errorf("recorded status = %v, want %d", rec, http.StatusSwitchingProtocols)

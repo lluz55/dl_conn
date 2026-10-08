@@ -128,11 +128,11 @@ func runKeygenFiles(opts keygenFilesOptions, w io.Writer, ew io.Writer) error {
 		return fmt.Errorf("writing nsec file: %w", err)
 	}
 
-	fmt.Fprintf(w, "Keys generated and written:\n")
-	fmt.Fprintf(w, "  npub:   %s  (file: %s,  perms: 0644)\n", kp.Npub, npubPath)
-	fmt.Fprintf(w, "  nsec:   %s  (file: %s,  perms: 0600)\n", kp.Nsec, nsecPath)
-	fmt.Fprintf(w, "  timestamp: %s\n", ts)
-	fmt.Fprintln(ew, "SECURITY: keep the nsec file secret — it is your private key.")
+	_, _ = fmt.Fprintf(w, "Keys generated and written:\n")
+	_, _ = fmt.Fprintf(w, "  npub:   %s  (file: %s,  perms: 0644)\n", kp.Npub, npubPath)
+	_, _ = fmt.Fprintf(w, "  nsec:   %s  (file: %s,  perms: 0600)\n", kp.Nsec, nsecPath)
+	_, _ = fmt.Fprintf(w, "  timestamp: %s\n", ts)
+	_, _ = fmt.Fprintln(ew, "SECURITY: keep the nsec file secret — it is your private key.")
 
 	return nil
 }

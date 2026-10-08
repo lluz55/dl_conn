@@ -34,7 +34,7 @@ func TestRouter_WithValidSession(t *testing.T) {
 	// Set up a mock backend
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte("hello from backend"))
+		_, _ = w.Write([]byte("hello from backend"))
 	}))
 	defer backend.Close()
 
@@ -221,11 +221,11 @@ func TestRouter_RewritesAssetPathsInProxiedHTML(t *testing.T) {
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/assets/main.js" {
 			w.Header().Set("Content-Type", "application/javascript")
-			w.Write([]byte("console.log('ok')"))
+			_, _ = w.Write([]byte("console.log('ok')"))
 			return
 		}
 		w.Header().Set("Content-Type", "text/html")
-		w.Write([]byte(`<script src="/assets/main.js"></script>`))
+		_, _ = w.Write([]byte(`<script src="/assets/main.js"></script>`))
 	}))
 	defer backend.Close()
 
@@ -334,7 +334,7 @@ func TestRouter_RoutesRootPathsAtAnyDepth(t *testing.T) {
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotPath = r.URL.Path
 		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{}`))
+		_, _ = w.Write([]byte(`{}`))
 	}))
 	defer backend.Close()
 
@@ -384,7 +384,7 @@ func TestRootFallback(t *testing.T) {
 	sm := auth.NewSessionManager(4 * time.Hour)
 
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte("from backend"))
+		_, _ = w.Write([]byte("from backend"))
 	}))
 	defer backend.Close()
 
@@ -397,7 +397,7 @@ func TestRootFallback(t *testing.T) {
 	}
 	rt := NewRouter(services, sm)
 	static := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte("from spa"))
+		_, _ = w.Write([]byte("from spa"))
 	})
 	// dl_conn's own frontend has files the bypass list doesn't name.
 	spaFiles := http.FS(fstest.MapFS{"js/qr_scanner.js": &fstest.MapFile{Data: []byte("spa module")}})
@@ -439,7 +439,7 @@ func TestRootFallback_AuthenticatedNextRedirects(t *testing.T) {
 	sm := auth.NewSessionManager(4 * time.Hour)
 	rt := NewRouter(testServices(), sm)
 	static := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte("from spa"))
+		_, _ = w.Write([]byte("from spa"))
 	})
 	h := RootFallback(rt, static, nil)
 	sessionID := sm.CreateSession(httptest.NewRequest("GET", "/", nil))
@@ -508,7 +508,7 @@ func TestRouter_RedirectsBarePrefixForDocuments(t *testing.T) {
 	var reached bool
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		reached = true
-		w.Write([]byte("ok"))
+		_, _ = w.Write([]byte("ok"))
 	}))
 	defer backend.Close()
 
@@ -726,7 +726,7 @@ func TestRouter_SetsServiceCookieOnNavigation(t *testing.T) {
 	sm := auth.NewSessionManager(4 * time.Hour)
 
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte("ok"))
+		_, _ = w.Write([]byte("ok"))
 	}))
 	defer backend.Close()
 
@@ -777,7 +777,7 @@ func TestRootFallback_SPAFilesBeatTheServiceCookie(t *testing.T) {
 	}
 	rt := NewRouter(services, sm)
 	static := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte("from spa"))
+		_, _ = w.Write([]byte("from spa"))
 	})
 	files := http.FS(fstest.MapFS{
 		"js/qr_scanner.js": &fstest.MapFile{Data: []byte("spa module")},
@@ -814,6 +814,7 @@ func TestRootFallback_SPAFilesBeatTheServiceCookie(t *testing.T) {
 		}
 	}
 }
+
 // A Host-fenced backend (see ServiceConfig.OriginHost) must see its own
 // authority and none of the browser's cross-origin markers, or it refuses
 // every API call made through the tunnel.

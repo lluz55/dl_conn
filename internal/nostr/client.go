@@ -105,7 +105,7 @@ func NewClient(sk string, relays []string, authorizedNpubs []string, fallbackNip
 // the host's pubkey — the pool has no other way to surface the handler back
 // to us once WithAuthHandler consumed it.
 func (c *Client) signAuthEvent(ctx context.Context, re nostr.RelayEvent) error {
-	if err := re.Event.Sign(c.sk); err != nil {
+	if err := re.Sign(c.sk); err != nil {
 		return fmt.Errorf("signing NIP-42 auth event for %s: %w", re.Relay.URL, err)
 	}
 	return nil

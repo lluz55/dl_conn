@@ -75,6 +75,18 @@ como mostrar **percentual** de CPU, que é a única forma de o número significa
 algo num painel. Sem `num_cpu` o cliente mostra a carga bruta e nenhuma barra,
 em vez de inventar um percentual.
 
+## Prometheus operator metrics
+
+Prometheus scraping is intentionally separate from host telemetry. The
+session-protected `/api/host/telemetry` endpoint continues to expose rich host
+snapshots to authenticated users only; the Prometheus endpoint is opt-in,
+loopback-only (`prometheus.enabled=false` by default, `127.0.0.1:9102` when
+enabled), and exports only low-cardinality operator state: standard Go
+runtime/process/build collectors plus tunnel, Nostr discovery, authorized-count,
+and service-health aggregate metrics. It must not export nsecs, npubs, tokens,
+tunnel URLs, client IPs, arbitrary paths, raw host telemetry samples, or
+per-service labels.
+
 ## Security / Platform
 - Endpoint bound to same origin, no CORS, session-IP binding.
 - `/sys`/`/proc` readable under NixOS `DynamicUser` + `ProtectSystem=strict`.

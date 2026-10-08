@@ -51,12 +51,29 @@ Copie `config.example.yaml` para `config.yaml` e ajuste:
 - `auth.stepUpProtected` — rotas que exigem prova de step-up além da sessão (vazio = desabilitado)
 - `services` — lista de serviços expostos (prefixo, target, WebSocket); `forwardAuthorization: true` em um serviço é a única forma de ele receber o `Authorization` do chamador
 - `dynamicPorts.deniedPorts` — portas adicionais bloqueadas no acesso dinâmico `/local/<porta>/`; o alvo é sempre `127.0.0.1`, e portas `<1024`, a porta do daemon e a de diagnóstico já são bloqueadas
+- `prometheus.enabled` / `prometheus.listenAddress` / `prometheus.port` — optional Prometheus scrape endpoint, disabled by default and restricted to loopback addresses
+
+### Prometheus observability
+
+The Prometheus endpoint is separate from the authenticated user telemetry API. It is disabled by default; enabling it creates one additional listener on `prometheus.listenAddress:prometheus.port` and the config validator only accepts loopback addresses (`127.0.0.1`, `::1`, or `localhost`). The handler serves `/metrics` using the Prometheus Go client standard collectors plus low-cardinality daemon metrics:
+
+- Go runtime, process, and build collectors;
+- tunnel running/readiness/stale-URL gauges and tunnel start count;
+- Nostr discovery outcome counters grouped only by fixed result values;
+- authorized npub count and visible service-health counts grouped only by `up`, `down`, or `unknown`.
+
+Metrics intentionally exclude nsecs, npubs, tokens, tunnel URLs, client IPs, request paths, user telemetry snapshots, and per-service labels. For NixOS, use `services.dl-conn.prometheus.enable = true;` with the default `127.0.0.1:9102` (or another loopback port) and let the host Prometheus scrape it locally; the module does not open firewall ports.
 
 ## Instalação como serviço NixOS
 
 ```nix
 services.dl-conn.enable = true;
 services.dl-conn.settings = { ... };  # equivalente ao config.yaml
+services.dl-conn.prometheus = {
+  enable = true;
+  listenAddress = "127.0.0.1";
+  port = 9102;
+};
 ```
 
 Veja `nixos/module.nix`.

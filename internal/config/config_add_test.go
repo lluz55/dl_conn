@@ -179,7 +179,7 @@ func TestAddAuthorizedNpub_ReadOnlyDir(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Restore dir perms after test so TempDir cleanup works.
-	defer os.Chmod(dir, 0755)
+	defer func() { _ = os.Chmod(dir, 0755) }()
 
 	kp, err := nostr.GenerateKeyPair()
 	if err != nil {
