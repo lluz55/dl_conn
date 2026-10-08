@@ -72,7 +72,7 @@ func (s *StepUp) proof(sessionID string, bucket int64) string {
 	// Length-prefix the session ID implicitly by writing it last with a
 	// separator: two different (sessionID, bucket) pairs can never produce the
 	// same input string, so one cannot borrow the other's proof.
-	fmt.Fprintf(mac, "%d|%s", bucket, sessionID)
+	_, _ = fmt.Fprintf(mac, "%d|%s", bucket, sessionID)
 	return hex.EncodeToString(mac.Sum(nil))
 }
 

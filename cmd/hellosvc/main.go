@@ -24,7 +24,7 @@ const html = `<!DOCTYPE html>
 func main() {
 	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		fmt.Fprint(w, html)
+		_, _ = fmt.Fprint(w, html)
 	})
 
 	log.Printf("hello test service listening on http://%s", addr)

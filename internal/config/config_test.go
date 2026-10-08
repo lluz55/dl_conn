@@ -30,6 +30,79 @@ func TestLoad_Defaults(t *testing.T) {
 	if cfg.Auth.SessionTTL != 4*time.Hour {
 		t.Errorf("SessionTTL = %v, want 4h", cfg.Auth.SessionTTL)
 	}
+	if cfg.Prometheus.Enabled {
+		t.Error("Prometheus.Enabled = true, want false by default")
+	}
+	if cfg.Prometheus.ListenAddress != "127.0.0.1" {
+		t.Errorf("Prometheus.ListenAddress = %q, want 127.0.0.1", cfg.Prometheus.ListenAddress)
+	}
+	if cfg.Prometheus.Port != 9102 {
+		t.Errorf("Prometheus.Port = %d, want 9102", cfg.Prometheus.Port)
+	}
+}
+
+func TestLoad_PrometheusConfig(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	body := minimalValidConfig() + `
+prometheus:
+  enabled: true
+  listenAddress: "::1"
+  port: 9191
+`
+	if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load failed: %v", err)
+	}
+	if !cfg.Prometheus.Enabled {
+		t.Error("Prometheus.Enabled = false, want true")
+	}
+	if cfg.Prometheus.ListenAddress != "::1" {
+		t.Errorf("Prometheus.ListenAddress = %q, want ::1", cfg.Prometheus.ListenAddress)
+	}
+	if cfg.Prometheus.Port != 9191 {
+		t.Errorf("Prometheus.Port = %d, want 9191", cfg.Prometheus.Port)
+	}
+}
+
+func TestValidate_PrometheusRequiresLoopback(t *testing.T) {
+	c := &Config{
+		Nostr: NostrConfig{
+			Nsec:            "nsec1placeholder",
+			Relays:          []string{"wss://relay.damus.io"},
+			AuthorizedNpubs: []string{"npub1something"},
+		},
+		Tunnel: TunnelConfig{ListenPort: 9099},
+		Services: []ServiceConfig{
+			{ID: "hass", Prefix: "/hass", Target: "http://10.0.66.1:8123"},
+		},
+		Prometheus: PrometheusConfig{Enabled: true, ListenAddress: "0.0.0.0", Port: 9102},
+	}
+	if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "prometheus.listenAddress") {
+		t.Fatalf("Validate() error = %v, want prometheus.listenAddress loopback error", err)
+	}
+}
+
+func TestValidate_PrometheusPort(t *testing.T) {
+	c := &Config{
+		Nostr: NostrConfig{
+			Nsec:            "nsec1placeholder",
+			Relays:          []string{"wss://relay.damus.io"},
+			AuthorizedNpubs: []string{"npub1something"},
+		},
+		Tunnel: TunnelConfig{ListenPort: 9099},
+		Services: []ServiceConfig{
+			{ID: "hass", Prefix: "/hass", Target: "http://10.0.66.1:8123"},
+		},
+		Prometheus: PrometheusConfig{Enabled: true, ListenAddress: "127.0.0.1", Port: 70000},
+	}
+	if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "prometheus.port") {
+		t.Fatalf("Validate() error = %v, want prometheus.port error", err)
+	}
 }
 
 func TestLoad_ServiceHidden(t *testing.T) {
@@ -244,7 +317,9 @@ func TestGetNsec_FromNsec(t *testing.T) {
 func TestGetNsec_FromFile(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "nsec")
-	os.WriteFile(path, []byte("  nsec1fromfile  "), 0600)
+	if err := os.WriteFile(path, []byte("  nsec1fromfile  "), 0600); err != nil {
+		t.Fatal(err)
+	}
 
 	c := &Config{Nostr: NostrConfig{Nsec: "", NsecFile: path}}
 	v, err := c.GetNsec()

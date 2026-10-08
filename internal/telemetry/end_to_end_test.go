@@ -42,7 +42,7 @@ func TestEndToEnd_EndpointIsWiredInMainMux(t *testing.T) {
 		t.Errorf("healthz status=%d, want 200", resp.StatusCode)
 	}
 	body, _ := io.ReadAll(resp.Body)
-	resp.Body.Close()
+	_ = resp.Body.Close()
 	if string(body) != "ok" {
 		t.Errorf("healthz body=%q, want ok", body)
 	}
@@ -55,7 +55,7 @@ func TestEndToEnd_EndpointIsWiredInMainMux(t *testing.T) {
 	if resp.StatusCode != 401 {
 		t.Errorf("telemetry no-session status=%d, want 401", resp.StatusCode)
 	}
-	resp.Body.Close()
+	_ = resp.Body.Close()
 
 	// 3) Create a session as if the user had redeemed a one-time token.
 	//    The session binds to the client IP that called CreateSession; the
@@ -71,7 +71,7 @@ func TestEndToEnd_EndpointIsWiredInMainMux(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != 200 {
 		t.Fatalf("telemetry with-session status=%d, want 200", resp.StatusCode)
 	}
@@ -113,7 +113,7 @@ func TestEndToEnd_PollingKeepsSessionFresh(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		resp.Body.Close()
+		_ = resp.Body.Close()
 		return resp.StatusCode
 	}
 

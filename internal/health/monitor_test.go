@@ -24,7 +24,7 @@ func TestProbeMarksListenerUpAndClosedDown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer ln.Close()
+	defer func() { _ = ln.Close() }()
 
 	m := New([]config.ServiceConfig{
 		{ID: "up", Target: "http://" + ln.Addr().String()},
@@ -47,12 +47,12 @@ func TestProbeMarksListenerUpAndClosedDown(t *testing.T) {
 
 func TestHostPortDefaults(t *testing.T) {
 	cases := map[string]string{
-		"http://example.com":       "example.com:80",
-		"https://example.com":      "example.com:443",
-		"http://127.0.0.1:8123":    "127.0.0.1:8123",
-		"ws://localhost":           "localhost:80",
-		"wss://localhost":          "localhost:443",
-		"":                         "",
+		"http://example.com":    "example.com:80",
+		"https://example.com":   "example.com:443",
+		"http://127.0.0.1:8123": "127.0.0.1:8123",
+		"ws://localhost":        "localhost:80",
+		"wss://localhost":       "localhost:443",
+		"":                      "",
 	}
 	for in, want := range cases {
 		if got := hostPort(in); got != want {

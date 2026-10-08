@@ -69,7 +69,7 @@ func (rt *Router) buildProxy(i int) {
 	svc := &rt.services[i]
 	target, _ := url.Parse(svc.Target)
 	proxy := httputil.NewSingleHostReverseProxy(target)
-	origDir := proxy.Director
+	origDir := proxy.Director //nolint:staticcheck // NewSingleHostReverseProxy still wires request rewriting through Director; this router customizes that path deliberately.
 	prefix := svc.Prefix
 	stripPrefix := svc.StripPrefix
 	rootPaths := svc.RootPaths
@@ -77,7 +77,7 @@ func (rt *Router) buildProxy(i int) {
 	forwardAuthorization := svc.ForwardAuthorization
 	originHost := svc.OriginHost
 	svcID := svc.ID
-	proxy.Director = func(req *http.Request) {
+	proxy.Director = func(req *http.Request) { //nolint:staticcheck // See the Director compatibility note above.
 		// Captured before origDir, which is free to rewrite req.Host.
 		publicHost := req.Host
 		origDir(req)
@@ -176,7 +176,7 @@ func (rt *Router) buildProxy(i int) {
 		if err != nil {
 			return err
 		}
-		resp.Body.Close()
+		_ = resp.Body.Close()
 		rewritten := body
 		if rewrite {
 			rewritten = rewriteAssetPaths(rewritten, prefix)
@@ -194,7 +194,7 @@ func (rt *Router) buildProxy(i int) {
 			svcID, target, req.URL.Path, rt.clientIPForLog(req), err)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadGateway)
-		w.Write([]byte(`{"error":"upstream service unavailable"}`))
+		_, _ = w.Write([]byte(`{"error":"upstream service unavailable"}`))
 	}
 	rt.proxies[svc.ID] = proxy
 }
@@ -269,7 +269,7 @@ func servesFile(files http.FileSystem, path string) bool {
 	if err != nil {
 		return false
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	st, err := f.Stat()
 	return err == nil && !st.IsDir()
 }
@@ -312,7 +312,7 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusForbidden)
-		w.Write([]byte(`{"error":"forbidden: authenticate at /auth"}`))
+		_, _ = w.Write([]byte(`{"error":"forbidden: authenticate at /auth"}`))
 		return
 	}
 
@@ -405,7 +405,7 @@ func (rt *Router) bootstrapLaunchSession(w http.ResponseWriter, r *http.Request,
 		http.Error(w, "upstream authentication unavailable", http.StatusBadGateway)
 		return true
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusSeeOther {
 		log.Printf("launch bootstrap failed: service=%s stage=redeem status=%d", svc.ID, resp.StatusCode)
 		http.Error(w, "upstream authentication unavailable", http.StatusBadGateway)
@@ -730,7 +730,7 @@ func (rt *Router) RequireAuth(next http.Handler) http.Handler {
 		if !rt.sessions.ValidateSession(r) {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusForbidden)
-			w.Write([]byte(`{"error":"forbidden"}`))
+			_, _ = w.Write([]byte(`{"error":"forbidden"}`))
 			return
 		}
 		next.ServeHTTP(w, r)

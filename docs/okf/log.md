@@ -696,6 +696,28 @@ type: log
   - Registrado em [host-telemetry.md](concepts/host-telemetry.md) e
     [web-frontend-layout.md](concepts/web-frontend-layout.md).
 
+## 2026-10-08
+
+- **Prometheus endpoint for localhost-only operator observability.** Added an
+  opt-in `/metrics` listener controlled by `prometheus.enabled`,
+  `prometheus.listenAddress`, and `prometheus.port` (default disabled,
+  `127.0.0.1:9102`). It is deliberately separate from `/api/host/telemetry`:
+  user telemetry remains session-protected, while Prometheus gets only
+  low-cardinality operator metrics from real daemon state.
+
+  1. The listener starts only when enabled and the config validator rejects
+     non-loopback listen addresses, because cloudflared reaches the main daemon
+     over loopback and a RemoteAddr check on the tunneled server would not be a
+     security boundary.
+  2. Metrics use the official Prometheus Go client and include Go runtime,
+     process, build, tunnel state, Nostr discovery counters by fixed result,
+     authorized npub count, and service-health counts by fixed status.
+  3. Metrics intentionally exclude nsecs, npubs, tokens, tunnel URLs, client
+     addresses, arbitrary paths, host telemetry samples, and per-service labels.
+  4. NixOS integration lives under `services.dl-conn.prometheus` and passes CLI
+     flags; it does not open firewall ports. Tracking task:
+     [tasks/o21-prometheus-observability.md](tasks/o21-prometheus-observability.md).
+
 ## 2026-10-03
 
 - **Os gráficos de CPU/memória/disco/GPU não carregavam.** O gráfico de
