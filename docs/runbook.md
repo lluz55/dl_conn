@@ -65,6 +65,43 @@ curl -sS -X POST https://<tunel>/auth \
 cliente próprio continuar usando a forma antiga depois dessa data, é ele que
 precisa migrar para `POST` ou `X-Dl-Conn-Token`.
 
+## Prometheus observability
+
+Prometheus scraping is opt-in and local-only. With the default configuration no
+Prometheus listener exists. When enabled, `dl_conn` serves `/metrics` on the
+configured loopback socket only (default `127.0.0.1:9102`) and does not reuse
+`/api/host/telemetry`, which remains session-protected user telemetry.
+
+Minimal NixOS configuration for a host-local Prometheus scrape:
+
+```nix
+services.dl-conn.prometheus = {
+  enable = true;
+  listenAddress = "127.0.0.1";
+  port = 9102;
+};
+```
+
+The NixOS module passes these as CLI flags, so they work with either generated
+`settings` or an external `configFile`. It intentionally does not open the
+firewall. Point Prometheus at `127.0.0.1:9102` from the same machine.
+
+Quick checks:
+
+```bash
+# Disabled: this should fail unless another process owns the port.
+curl -fsS http://127.0.0.1:9102/metrics
+
+# Enabled: the endpoint returns Prometheus text format.
+curl -fsS http://127.0.0.1:9102/metrics | grep '^dl_conn_ready'
+```
+
+The exported daemon metrics use fixed, low-cardinality labels only. They include
+runtime/process/build collectors, tunnel state, Nostr discovery counters,
+authorized npub count, and service-health counts grouped by status. They must not
+contain nsecs, npubs, tokens, tunnel URLs, client addresses, arbitrary paths, user
+telemetry snapshots, or per-service labels.
+
 ## Rotação de Chave Nostr
 
 1. Gere um novo par de chaves Nostr via CLI:
@@ -188,6 +225,12 @@ Para utilizar o `dl_conn` como serviço em outro flake (ex: `nixos-config`):
           target = "http://10.0.66.1:5000";
         }
       ];
+    };
+
+    prometheus = {
+      enable = true;
+      listenAddress = "127.0.0.1";
+      port = 9102;
     };
 
     # Opção B: Apontando para arquivo YAML externo (se preferir):

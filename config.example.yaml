@@ -252,6 +252,15 @@ services:
     originHost: "127.0.0.1:3080"
     launchTokenFile: "/run/dsh/web-url"
 
+# Prometheus scrape endpoint for operators. It is disabled by default and, when
+# enabled, listens on its own loopback-only socket so it is not reachable through
+# the Cloudflare tunnel or any configured service route. Do not put secrets,
+# npubs, tunnel URLs, tokens, client IPs, or per-service labels in metrics.
+prometheus:
+  enabled: false
+  listenAddress: "127.0.0.1"
+  port: 9102
+
 # Host telemetry (CPU/RAM/disk/GPU/battery). Disabled by default.
 telemetry:
   enabled: false

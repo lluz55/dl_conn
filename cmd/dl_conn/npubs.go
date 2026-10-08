@@ -85,7 +85,7 @@ func runNpubsAdd(npub string, opts npubsAddOptions, w io.Writer, ew io.Writer) e
 	if err != nil {
 		// Surface read-only / permission errors with the NixOS hint.
 		if os.IsPermission(err) {
-			return fmt.Errorf("%w\n\nHint: under NixOS the default config lives in /nix/store (read-only).\nSet services.dl-conn.configFile to a path under /var/lib/dl-conn\n(the StateDirectory already has ReadWritePaths configured).", err)
+			return fmt.Errorf("%w; under NixOS the default config lives in /nix/store (read-only); set services.dl-conn.configFile to a path under /var/lib/dl-conn (the StateDirectory already has ReadWritePaths configured)", err)
 		}
 		return err
 	}
@@ -113,17 +113,17 @@ func runNpubsAdd(npub string, opts npubsAddOptions, w io.Writer, ew io.Writer) e
 		})
 	}
 
-	fmt.Fprintf(w, "%s: %s (total authorized: %d)\n", status, npub, total)
+	_, _ = fmt.Fprintf(w, "%s: %s (total authorized: %d)\n", status, npub, total)
 
 	// Send SIGHUP to the daemon to hot-reload the allowlist.
 	if added && !opts.noReload {
 		pid, reloadErr := reloadDaemon(opts.pid)
 		if reloadErr != nil {
-			fmt.Fprintf(ew, "Warning: could not reload the daemon: %v\n", reloadErr)
-			fmt.Fprintf(ew, "The npub is saved; it takes effect on the daemon's next start.\n")
-			fmt.Fprintf(ew, "To apply it now: \"systemctl reload dl-conn\" (as a service), or send SIGHUP to the daemon yourself.\n")
+			_, _ = fmt.Fprintf(ew, "Warning: could not reload the daemon: %v\n", reloadErr)
+			_, _ = fmt.Fprintf(ew, "The npub is saved; it takes effect on the daemon's next start.\n")
+			_, _ = fmt.Fprintf(ew, "To apply it now: \"systemctl reload dl-conn\" (as a service), or send SIGHUP to the daemon yourself.\n")
 		} else {
-			fmt.Fprintf(w, "Sent SIGHUP to dl_conn daemon (PID %d) — allowlist reloaded.\n", pid)
+			_, _ = fmt.Fprintf(w, "Sent SIGHUP to dl_conn daemon (PID %d) — allowlist reloaded.\n", pid)
 		}
 	}
 

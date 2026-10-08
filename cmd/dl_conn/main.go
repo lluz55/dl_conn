@@ -18,6 +18,7 @@ import (
 	"dl_conn/internal/auth"
 	"dl_conn/internal/config"
 	"dl_conn/internal/health"
+	"dl_conn/internal/metrics"
 	"dl_conn/internal/nostr"
 	"dl_conn/internal/proxy"
 	"dl_conn/internal/sensors"
@@ -35,9 +36,12 @@ var (
 		RunE:  run,
 	}
 
-	configPath   string
-	nsecOverride string
-	nsecFile     string
+	configPath              string
+	nsecOverride            string
+	nsecFile                string
+	prometheusEnabled       bool
+	prometheusListenAddress string
+	prometheusPort          int
 	// devMockAuth gates the local UI harness (web/dev.html + web/dev/*), which
 	// fakes a session and a Nostr host so the UI can be worked on without a
 	// real login. Default false, and the routes are explicitly 404'd when it
@@ -54,6 +58,9 @@ func init() {
 	rootCmd.PersistentFlags().StringVar(&configPath, "config", "config.yaml", "path to YAML config file")
 	rootCmd.PersistentFlags().StringVar(&nsecOverride, "nsec", "", "override Nostr nsec")
 	rootCmd.PersistentFlags().StringVar(&nsecFile, "nsec-file", "", "path to Nostr nsec secret file")
+	rootCmd.PersistentFlags().BoolVar(&prometheusEnabled, "prometheus-enabled", false, "enable the loopback-only Prometheus metrics endpoint")
+	rootCmd.PersistentFlags().StringVar(&prometheusListenAddress, "prometheus-listen-address", "127.0.0.1", "loopback address for the Prometheus metrics endpoint")
+	rootCmd.PersistentFlags().IntVar(&prometheusPort, "prometheus-port", 9102, "port for the Prometheus metrics endpoint")
 	rootCmd.PersistentFlags().BoolVar(&devMockAuth, "dev-mock-auth", false,
 		"serve the local UI harness at /dev.html (fakes login; never enable in production)")
 }
@@ -62,6 +69,9 @@ func run(cmd *cobra.Command, _ []string) error {
 	cfg, err := config.Load(configPath)
 	if err != nil {
 		return fmt.Errorf("loading config: %w", err)
+	}
+	if err := applyPrometheusFlagOverrides(cmd, cfg); err != nil {
+		return err
 	}
 	log.Printf("Config loaded: %d services, %d relays, %d authorized npubs",
 		len(cfg.Services), len(cfg.Nostr.Relays), len(cfg.Nostr.AuthorizedNpubs))
@@ -222,7 +232,7 @@ func run(cmd *cobra.Command, _ []string) error {
 		dbPath := filepath.Join(filepath.Dir(configPath), "telemetry.db")
 		if s, err := store.New(dbPath); err == nil {
 			telStore = s
-			defer s.Close()
+			defer func() { _ = s.Close() }()
 			telCollector.WithPersist(func(snap sensors.Snapshot) {
 				_ = s.Insert(snap)
 			})
@@ -292,6 +302,22 @@ func run(cmd *cobra.Command, _ []string) error {
 	// Loopback-only diagnostics (see startDiagnostics). Derived from the
 	// listen port so it needs no configuration of its own.
 	startDiagnostics(ctx, fmt.Sprintf("127.0.0.1:%d", cfg.Tunnel.ListenPort+1), tm, client, handler)
+
+	visibleServiceIDs := make([]string, len(visibleServices))
+	for i, svc := range visibleServices {
+		visibleServiceIDs[i] = svc.ID
+	}
+	promHandler := metrics.NewHandler(metrics.Sources{
+		TunnelStatus:    tm.Status,
+		AdvertisedURL:   handler.TunnelURL,
+		NostrStats:      handler.Stats,
+		AuthorizedNpubs: client.AuthorizedCount,
+		ServiceStatus:   monitor.Status,
+		ServiceIDs:      visibleServiceIDs,
+	})
+	if err := startPrometheus(ctx, cfg.Prometheus, promHandler); err != nil {
+		return err
+	}
 
 	// Don't answer discovery DMs until the tunnel is confirmed reachable —
 	// cloudflared printing the ephemeral hostname doesn't mean Cloudflare's
@@ -459,7 +485,7 @@ func run(cmd *cobra.Command, _ []string) error {
 	// Health check
 	mux.HandleFunc("/_healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte("ok"))
+		_, _ = w.Write([]byte("ok"))
 	})
 
 	server := &http.Server{

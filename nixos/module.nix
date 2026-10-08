@@ -22,6 +22,12 @@ let
       cfg.configFile
     else
       generatedConfigFile;
+
+  prometheusArgs = lib.optionals cfg.prometheus.enable [
+    "--prometheus-enabled"
+    "--prometheus-listen-address" cfg.prometheus.listenAddress
+    "--prometheus-port" (toString cfg.prometheus.port)
+  ];
 in
 {
   options.services.dl-conn = {
@@ -98,6 +104,22 @@ in
       default = [];
       description = mdDoc "Extra command-line arguments to pass to dl_conn.";
     };
+
+    prometheus = {
+      enable = mkEnableOption "the loopback-only Prometheus metrics endpoint";
+
+      listenAddress = mkOption {
+        type = types.str;
+        default = "127.0.0.1";
+        description = mdDoc "Loopback address for the dl_conn Prometheus endpoint.";
+      };
+
+      port = mkOption {
+        type = types.port;
+        default = 9102;
+        description = mdDoc "TCP port for the dl_conn Prometheus endpoint.";
+      };
+    };
   };
 
   config = mkIf cfg.enable {
@@ -105,6 +127,10 @@ in
       {
         assertion = cfg.configFile != null || cfg.settings != {};
         message = "services.dl-conn: either `services.dl-conn.configFile` or `services.dl-conn.settings` must be configured.";
+      }
+      {
+        assertion = !cfg.prometheus.enable || builtins.elem cfg.prometheus.listenAddress [ "127.0.0.1" "::1" "localhost" ];
+        message = "services.dl-conn.prometheus.listenAddress must be loopback-only (127.0.0.1, ::1, or localhost).";
       }
     ];
 
@@ -119,7 +145,7 @@ in
           ${cfg.package}/bin/dl_conn \
             --config ${finalConfigFile} \
             ${lib.optionalString (cfg.secretFile != null) "--nsec-file ${toString cfg.secretFile}"} \
-            ${lib.escapeShellArgs cfg.extraArgs}
+            ${lib.escapeShellArgs (prometheusArgs ++ cfg.extraArgs)}
         '';
         Restart = "always";
         RestartSec = "10s";
