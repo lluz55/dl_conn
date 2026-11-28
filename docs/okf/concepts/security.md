@@ -76,13 +76,17 @@ Regras que decorrem disso:
 A rota `/local/<porta>/` reutiliza a sessão Zero-Trust vinculada ao IP, mas
 nunca aceita um host fornecido pelo cliente: o destino é construído pelo daemon
 como `http://127.0.0.1:<porta>`. Portas privilegiadas (`<1024`), a porta HTTP
-do próprio daemon, sua porta adjacente de diagnóstico e a denylist adicional
-`dynamicPorts.deniedPorts` são bloqueadas. Upgrade de WebSocket não é suportado.
+do próprio daemon e sua porta adjacente de diagnóstico são sempre bloqueadas. O
+modelo é **default-deny**: só portas listadas em `dynamicPorts.allowedPorts`
+(portas avulsas ou faixas como `"3000-3010"`) são encaminhadas, e
+`dynamicPorts.deniedPorts` tem precedência sobre a allowlist. Lista vazia não
+libera nada. Upgrade de WebSocket não é suportado.
 Antes de encaminhar, o proxy remove o cookie de sessão do `dl_conn`, o cookie
 de contexto de serviço e credenciais `dsh-auth-*`/`dl_conn_launch_*`, evitando
-entregá-los ao processo arbitrário escolhido pela porta. O recurso é habilitado
-por padrão para usuários já autorizados; operadores devem acrescentar à
-denylist qualquer porta sensível específica do host.
+entregá-los ao processo escolhido pela porta. Não use `["1024-65535"]`: isso
+reabre o acesso a serviços locais sem autenticação.
+
+O listener HTTP escuta em `127.0.0.1` por padrão (`tunnel.bindAddress`).
 
 ## Bootstrap de sessão de serviços internos
 
