@@ -71,7 +71,7 @@ completo desde aquele commit.
   da sessão. O segredo é sorteado por processo (sem estado em disco), vale 5
   minutos e morre com o restart.
 - Resgate de token por `POST /auth` e por header `X-Dl-Conn-Token`; a forma antiga
-  `GET /auth?token=…` segue respondendo com `Sunset` e `Warning: 299`.
+  `GET /auth?token=…` foi removido (passou do Sunset de 2026-07-01).
 - `GET /auth/logout` e revogação da sessão no servidor ao travar a tela.
 - Sessões do proxy vinculadas ao IP do cliente, tolerando rotação de endereço de
   privacidade IPv6.

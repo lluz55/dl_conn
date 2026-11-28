@@ -224,7 +224,8 @@ func TestAuthHandler_Success(t *testing.T) {
 
 	token, _, _ := tm.Issue()
 
-	req := httptest.NewRequest("GET", "/auth?token="+token+"&redirect=%2Ffrigate%2F", nil)
+	req := httptest.NewRequest("GET", "/auth?redirect=%2Ffrigate%2F", nil)
+	req.Header.Set(TokenHeader, token)
 	w := httptest.NewRecorder()
 
 	ah.HandleAuth(w, req)
@@ -247,7 +248,8 @@ func TestAuthHandler_InvalidToken(t *testing.T) {
 	sm := NewSessionManager(4 * time.Hour)
 	ah := NewAuthHandler(tm, sm)
 
-	req := httptest.NewRequest("GET", "/auth?token=bogus&redirect=/frigate/", nil)
+	req := httptest.NewRequest("GET", "/auth?redirect=/frigate/", nil)
+	req.Header.Set(TokenHeader, "bogus")
 	w := httptest.NewRecorder()
 
 	ah.HandleAuth(w, req)
@@ -265,7 +267,8 @@ func TestAuthHandler_TokenReuseFails(t *testing.T) {
 	token, _, _ := tm.Issue()
 
 	// first use — success
-	req := httptest.NewRequest("GET", "/auth?token="+token+"&redirect=/frigate/", nil)
+	req := httptest.NewRequest("GET", "/auth?redirect=/frigate/", nil)
+	req.Header.Set(TokenHeader, token)
 	w1 := httptest.NewRecorder()
 	ah.HandleAuth(w1, req)
 	if w1.Code != http.StatusFound {
@@ -273,7 +276,8 @@ func TestAuthHandler_TokenReuseFails(t *testing.T) {
 	}
 
 	// second use — should fail
-	req2 := httptest.NewRequest("GET", "/auth?token="+token+"&redirect=/frigate/", nil)
+	req2 := httptest.NewRequest("GET", "/auth?redirect=/frigate/", nil)
+	req2.Header.Set(TokenHeader, token)
 	w2 := httptest.NewRecorder()
 	ah.HandleAuth(w2, req2)
 	if w2.Code != http.StatusUnauthorized {
@@ -288,7 +292,8 @@ func TestAuthHandler_NoRedirectDefaultsToRoot(t *testing.T) {
 
 	token, _, _ := tm.Issue()
 
-	req := httptest.NewRequest("GET", "/auth?token="+token, nil)
+	req := httptest.NewRequest("GET", "/auth", nil)
+	req.Header.Set(TokenHeader, token)
 	w := httptest.NewRecorder()
 
 	ah.HandleAuth(w, req)
@@ -341,7 +346,8 @@ func TestAuthHandler_RejectsOpenRedirect(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	req := httptest.NewRequest("GET", "/auth?token="+token+"&redirect=//evil.com", nil)
+	req := httptest.NewRequest("GET", "/auth?redirect=//evil.com", nil)
+	req.Header.Set(TokenHeader, token)
 	w := httptest.NewRecorder()
 	h.HandleAuth(w, req)
 
