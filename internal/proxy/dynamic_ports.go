@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"dl_conn/internal/auth"
+	"dl_conn/internal/config"
 )
 
 const dynamicPortPrefix = "/local/"
@@ -20,12 +21,22 @@ const dynamicPortPrefix = "/local/"
 type DynamicPortProxy struct {
 	sessions *auth.SessionManager
 	denied   map[int]struct{}
+	allowed  [][2]int
 }
 
-// NewDynamicPortProxy builds the loopback-only dynamic proxy. listenPort and
-// its adjacent diagnostics port are always denied, in addition to privileged
-// ports and the operator denylist.
-func NewDynamicPortProxy(sessions *auth.SessionManager, listenPort int, deniedPorts []int) *DynamicPortProxy {
+// NewDynamicPortProxy builds the loopback-only dynamic proxy. It is
+// default-deny: only ports matching allowedPorts ("8080" or "9000-9100") are
+// forwarded; an empty list allows nothing. listenPort and its adjacent
+// diagnostics port are always denied, in addition to privileged ports and the
+// operator denylist, which overrides the allowlist. Invalid allowlist entries
+// are ignored (config validation rejects them earlier).
+func NewDynamicPortProxy(sessions *auth.SessionManager, listenPort int, deniedPorts []int, allowedPorts []string) *DynamicPortProxy {
+	var allowed [][2]int
+	for _, entry := range allowedPorts {
+		if lo, hi, err := config.ParsePortRange(entry); err == nil {
+			allowed = append(allowed, [2]int{lo, hi})
+		}
+	}
 	denied := make(map[int]struct{}, len(deniedPorts)+2)
 	for _, port := range deniedPorts {
 		denied[port] = struct{}{}
@@ -34,7 +45,7 @@ func NewDynamicPortProxy(sessions *auth.SessionManager, listenPort int, deniedPo
 	if listenPort < 65535 {
 		denied[listenPort+1] = struct{}{}
 	}
-	return &DynamicPortProxy{sessions: sessions, denied: denied}
+	return &DynamicPortProxy{sessions: sessions, denied: denied, allowed: allowed}
 }
 
 func (p *DynamicPortProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -58,6 +69,11 @@ func (p *DynamicPortProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if _, denied := p.denied[port]; denied {
 		writeDynamicPortError(w, http.StatusForbidden, "local port is denied")
+		return
+	}
+
+	if !p.isAllowed(port) {
+		writeDynamicPortError(w, http.StatusForbidden, "local port is not in dynamicPorts.allowedPorts")
 		return
 	}
 
@@ -103,6 +119,15 @@ func (p *DynamicPortProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeDynamicPortError(w, http.StatusBadGateway, "upstream service unavailable")
 	}
 	proxy.ServeHTTP(w, r)
+}
+
+func (p *DynamicPortProxy) isAllowed(port int) bool {
+	for _, r := range p.allowed {
+		if port >= r[0] && port <= r[1] {
+			return true
+		}
+	}
+	return false
 }
 
 // clientIPForLog renders the requesting address under the session manager's

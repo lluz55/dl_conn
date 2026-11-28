@@ -1161,7 +1161,7 @@ func TestDynamicPortProxy_AuthorizationAlwaysDropped(t *testing.T) {
 	defer backend.Close()
 
 	port := backendPort(t, backend.URL)
-	dp := NewDynamicPortProxy(sm, 9099, nil)
+	dp := NewDynamicPortProxy(sm, 9099, nil, []string{port})
 
 	sessionID := sm.CreateSession(httptest.NewRequest("GET", "/", nil))
 	req := httptest.NewRequest("GET", "/local/"+port+"/", nil)

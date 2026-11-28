@@ -50,7 +50,10 @@ Copie `config.example.yaml` para `config.yaml` e ajuste:
 - `auth.partitionedCookies` — adiciona o atributo CHIPS `Partitioned` aos cookies emitidos
 - `auth.stepUpProtected` — rotas que exigem prova de step-up além da sessão (vazio = desabilitado)
 - `services` — lista de serviços expostos (prefixo, target, WebSocket); `forwardAuthorization: true` em um serviço é a única forma de ele receber o `Authorization` do chamador
-- `dynamicPorts.deniedPorts` — portas adicionais bloqueadas no acesso dinâmico `/local/<porta>/`; o alvo é sempre `127.0.0.1`, e portas `<1024`, a porta do daemon e a de diagnóstico já são bloqueadas
+- `dynamicPorts.allowedPorts` — **default-deny**: lista de portas (`8080`) ou intervalos (`"9000-9100"`) acessíveis em `/local/<porta>/`; vazio = nenhuma porta. **Migração:** versões anteriores permitiam qualquer porta >=1024; liste agora as portas usadas (ou `"1024-65535"` para o comportamento antigo)
+- `dynamicPorts.deniedPorts` — portas bloqueadas que prevalecem sobre `allowedPorts`; o alvo é sempre `127.0.0.1`, e portas `<1024`, a porta do daemon e a de diagnóstico já são bloqueadas
+- `tunnel.bindAddress` — endereço de escuta HTTP (padrão `127.0.0.1`)
+- `--nsec` está obsoleto (aparece no `ps`); use `--nsec-file` ou a variável `DL_CONN_NSEC`
 - `prometheus.enabled` / `prometheus.listenAddress` / `prometheus.port` — optional Prometheus scrape endpoint, disabled by default and restricted to loopback addresses
 
 ### Prometheus observability

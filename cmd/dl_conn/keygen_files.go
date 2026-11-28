@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -92,7 +93,7 @@ func runKeygenFiles(opts keygenFilesOptions, w io.Writer, ew io.Writer) error {
 	if dir == "" {
 		dir = "."
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("creating output directory: %w", err)
 	}
 
@@ -152,5 +153,21 @@ func writeKeyFile(path string, entry keygenFileEntry, format string, perms os.Fi
 	}
 
 	data = append(data, '\n')
-	return os.WriteFile(path, data, perms)
+	// Create with the final mode from the start so the secret is never
+	// world-readable. An existing file is chmod'ed to perms and rewritten.
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perms)
+	if errors.Is(err, os.ErrExist) {
+		if err = os.Chmod(path, perms); err != nil {
+			return err
+		}
+		f, err = os.OpenFile(path, os.O_WRONLY|os.O_TRUNC, perms)
+	}
+	if err != nil {
+		return err
+	}
+	if _, err = f.Write(data); err != nil {
+		_ = f.Close()
+		return err
+	}
+	return f.Close()
 }

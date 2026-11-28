@@ -475,3 +475,58 @@ func TestServiceConfig_ValidateOriginHost(t *testing.T) {
 		}
 	}
 }
+
+func TestLoad_BindAddressAndDynamicPortsDefaults(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(path, []byte(minimalValidConfig()), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Tunnel.BindAddress != "127.0.0.1" || cfg.ListenAddr() != "127.0.0.1:9099" {
+		t.Errorf("bind = %q, addr = %q", cfg.Tunnel.BindAddress, cfg.ListenAddr())
+	}
+	if len(cfg.DynamicPorts.AllowedPorts) != 0 {
+		t.Errorf("AllowedPorts = %v, want empty (default deny)", cfg.DynamicPorts.AllowedPorts)
+	}
+}
+
+func TestLoad_DynamicPortsAllowedPortsYAML(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	body := minimalValidConfig() + "\ndynamicPorts:\n  allowedPorts:\n    - 8080\n    - \"9000-9100\"\ntunnel:\n  bindAddress: \"::1\"\n"
+	if strings.Contains(minimalValidConfig(), "tunnel:") {
+		t.Skip("minimal config already defines tunnel")
+	}
+	if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(cfg.DynamicPorts.AllowedPorts, ","); got != "8080,9000-9100" {
+		t.Errorf("AllowedPorts = %q", got)
+	}
+	if cfg.ListenAddr() != "[::1]:9099" {
+		t.Errorf("ListenAddr = %q", cfg.ListenAddr())
+	}
+}
+
+func TestValidate_AllowedPortsAndBindAddress(t *testing.T) {
+	for _, bad := range []string{"0", "abc", "70000", "9100-9000", "1-"} {
+		c := &Config{}
+		c.Tunnel.ListenPort = 9099
+		c.DynamicPorts.AllowedPorts = []string{bad}
+		if err := c.Validate(); err == nil {
+			t.Errorf("allowedPorts %q accepted", bad)
+		}
+	}
+	c := &Config{}
+	c.Tunnel.ListenPort = 9099
+	c.Tunnel.BindAddress = "not an ip"
+	if err := c.Validate(); err == nil {
+		t.Error("bad bindAddress accepted")
+	}
+}

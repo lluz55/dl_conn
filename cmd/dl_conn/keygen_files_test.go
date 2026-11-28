@@ -314,3 +314,30 @@ func readKeyFileEntry(t *testing.T, path, format string) keygenFileEntry {
 	}
 	return entry
 }
+
+func TestWriteKeyFilePermissions(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "keys")
+	var buf, errBuf bytes.Buffer
+	if err := runKeygenFiles(keygenFilesOptions{dir: dir, format: "yaml"}, &buf, &errBuf); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Stat(dir); err != nil || fi.Mode().Perm() != 0o700 {
+		t.Errorf("dir mode = %v, err = %v; want 0700", fi.Mode().Perm(), err)
+	}
+	nsecPath := filepath.Join(dir, "nsec.yaml")
+	if fi, _ := os.Stat(nsecPath); fi.Mode().Perm() != 0o600 {
+		t.Errorf("nsec mode = %v, want 0600", fi.Mode().Perm())
+	}
+
+	// A pre-existing, too-permissive file is tightened and rewritten.
+	if err := os.Chmod(nsecPath, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	entry := keygenFileEntry{Type: "nsec", Value: "x", Timestamp: "t"}
+	if err := writeKeyFile(nsecPath, entry, "yaml", 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if fi, _ := os.Stat(nsecPath); fi.Mode().Perm() != 0o600 {
+		t.Errorf("existing nsec mode = %v, want 0600", fi.Mode().Perm())
+	}
+}

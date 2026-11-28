@@ -9,6 +9,13 @@ arquivo não é lido por nenhum código.
 
 ## [Não publicado]
 
+### Segurança
+
+- **BREAKING:** `/local/<porta>/` agora é default-deny. Só portas em `dynamicPorts.allowedPorts` (portas ou intervalos `"9000-9100"`) são acessíveis; lista vazia = nenhuma. Antes qualquer porta >=1024 era permitida. Migração: liste as portas usadas em `config.yaml` (ver `config.example.yaml`). `deniedPorts` continua valendo e prevalece.
+- O listener HTTP agora escuta em `127.0.0.1` por padrão (novo `tunnel.bindAddress`); antes escutava em todas as interfaces.
+- `--nsec` está obsoleto (visível no `ps`): emite aviso; use `--nsec-file` ou `DL_CONN_NSEC`.
+- `keygen`: diretório 0700 e arquivos de chave criados com 0600 (`O_EXCL`; arquivo existente é ajustado para 0600).
+
 ### Corrigido
 
 - Páginas de serviço em branco ao clicar em "Abrir" depois de um login por nsec

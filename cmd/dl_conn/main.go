@@ -56,7 +56,7 @@ func init() {
 	_ = mime.AddExtensionType(".woff2", "font/woff2")
 
 	rootCmd.PersistentFlags().StringVar(&configPath, "config", "config.yaml", "path to YAML config file")
-	rootCmd.PersistentFlags().StringVar(&nsecOverride, "nsec", "", "override Nostr nsec")
+	rootCmd.PersistentFlags().StringVar(&nsecOverride, "nsec", "", "DEPRECATED: override Nostr nsec (visible in the process list; use --nsec-file or DL_CONN_NSEC)")
 	rootCmd.PersistentFlags().StringVar(&nsecFile, "nsec-file", "", "path to Nostr nsec secret file")
 	rootCmd.PersistentFlags().BoolVar(&prometheusEnabled, "prometheus-enabled", false, "enable the loopback-only Prometheus metrics endpoint")
 	rootCmd.PersistentFlags().StringVar(&prometheusListenAddress, "prometheus-listen-address", "127.0.0.1", "loopback address for the Prometheus metrics endpoint")
@@ -156,7 +156,10 @@ func run(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		// Try nsec override / file from CLI flags
 		if nsecOverride != "" {
+			log.Printf("WARNING: --nsec is deprecated: command-line arguments are visible to other users via ps and /proc. Use --nsec-file <path> or the DL_CONN_NSEC environment variable instead.")
 			nsec = nsecOverride
+		} else if env := strings.TrimSpace(os.Getenv("DL_CONN_NSEC")); env != "" && nsecFile == "" {
+			nsec = env
 		} else if nsecFile != "" {
 			nsecBytes, ferr := os.ReadFile(nsecFile)
 			if ferr != nil {
@@ -448,7 +451,7 @@ func run(cmd *cobra.Command, _ []string) error {
 
 	// Dynamic loopback services use the same Zero-Trust session as configured
 	// services. The handler owns only /local/<port>/ and never accepts a host.
-	dynamicProxy := proxy.NewDynamicPortProxy(sessionMgr, cfg.Tunnel.ListenPort, cfg.DynamicPorts.DeniedPorts)
+	dynamicProxy := proxy.NewDynamicPortProxy(sessionMgr, cfg.Tunnel.ListenPort, cfg.DynamicPorts.DeniedPorts, cfg.DynamicPorts.AllowedPorts)
 	mux.Handle("/local/", dynamicProxy)
 
 	// Service routes through the proxy (Zero-Trust). Each prefix is
@@ -489,7 +492,7 @@ func run(cmd *cobra.Command, _ []string) error {
 	})
 
 	server := &http.Server{
-		Addr:         ":" + cfg.PortString(),
+		Addr:         cfg.ListenAddr(),
 		Handler:      loggingMiddleware(mux),
 		ReadTimeout:  30 * time.Second,
 		WriteTimeout: 0, // unlimited for streaming

@@ -32,6 +32,10 @@ tunnel:
   # Local port where dl_conn's reverse proxy will listen.
   listenPort: 9099
 
+  # Address the HTTP listener binds to (default 127.0.0.1; cloudflared connects
+  # over loopback). Set 0.0.0.0 only if you deliberately expose it on the LAN.
+  bindAddress: "127.0.0.1"
+
   # Path to the cloudflared executable (default: "cloudflared").
   cloudflaredPath: "cloudflared"
 
@@ -42,11 +46,24 @@ tunnel:
   inactivityTimeout: "10m"
 
 # Dynamic loopback proxy. Authenticated users can open HTTP services at
-# /local/<port>/. Targets are always 127.0.0.1; privileged ports (<1024),
-# tunnel.listenPort, and the local diagnostics port are always blocked.
-# Add any other host-specific sensitive ports here (SSH/22 is blocked by
-# default even though it is already privileged, to keep the policy explicit).
+# /local/<port>/. Targets are always 127.0.0.1.
+#
+# DEFAULT-DENY (breaking change): only ports listed in allowedPorts are
+# reachable. An empty or missing allowedPorts means NO port is reachable, so
+# the web UI's "temporary access" to /local/<port>/ returns 403 until you
+# list the ports you use. Entries are single ports or inclusive ranges.
+#
+# MIGRATION: previously every loopback port >= 1024 was reachable (only
+# deniedPorts blocked). To keep your setup working, list the ports you
+# actually use, e.g. allowedPorts: [8080, "3000-3010"]. To restore the old
+# behaviour (not recommended) use allowedPorts: ["1024-65535"].
+#
+# deniedPorts always overrides allowedPorts. Privileged ports (<1024),
+# tunnel.listenPort and the local diagnostics port are always blocked.
 dynamicPorts:
+  allowedPorts: []
+  # - 8080
+  # - "9000-9100"
   deniedPorts:
     - 22
 

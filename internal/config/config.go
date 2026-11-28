@@ -29,6 +29,7 @@ type NostrConfig struct {
 // TunnelConfig holds Cloudflare Tunnel settings.
 type TunnelConfig struct {
 	ListenPort        int           `mapstructure:"listenPort"`
+	BindAddress       string        `mapstructure:"bindAddress"`
 	CloudflaredPath   string        `mapstructure:"cloudflaredPath"`
 	AutoStart         bool          `mapstructure:"autoStart"`
 	InactivityTimeout time.Duration `mapstructure:"inactivityTimeout"`
@@ -125,10 +126,14 @@ func (s *ServiceConfig) SendsForwardedFor() bool {
 }
 
 // DynamicPortsConfig controls the authenticated /local/<port>/ proxy.
-// Ports below 1024, the daemon's own listeners, and SSH are always denied;
-// DeniedPorts lets operators add host-specific sensitive ports.
+// The proxy is default-deny: only ports listed in AllowedPorts (single ports
+// such as "8080" or inclusive ranges such as "9000-9100") are reachable. An
+// empty list means no port is reachable. DeniedPorts always overrides the
+// allowlist, and ports below 1024 and the daemon's own listeners are always
+// denied.
 type DynamicPortsConfig struct {
-	DeniedPorts []int `mapstructure:"deniedPorts"`
+	AllowedPorts []string `mapstructure:"allowedPorts"`
+	DeniedPorts  []int    `mapstructure:"deniedPorts"`
 }
 
 // AuthConfig holds token and session TTLs and the edge-hardening knobs that
@@ -250,6 +255,7 @@ func Load(configPath string) (*Config, error) {
 	v.SetDefault("tunnel.cloudflaredPath", "cloudflared")
 	v.SetDefault("tunnel.autoStart", true)
 	v.SetDefault("tunnel.inactivityTimeout", "10m")
+	v.SetDefault("tunnel.bindAddress", "127.0.0.1")
 	v.SetDefault("dynamicPorts.deniedPorts", []int{22})
 	v.SetDefault("auth.tokenTTL", "120s")
 	v.SetDefault("auth.sessionTTL", "4h")
@@ -327,6 +333,14 @@ func (c *Config) Validate() error {
 		return err
 	}
 
+	if c.Tunnel.BindAddress != "" && net.ParseIP(c.Tunnel.BindAddress) == nil && c.Tunnel.BindAddress != "localhost" {
+		return fmt.Errorf("tunnel.bindAddress must be an IP address or localhost: %q", c.Tunnel.BindAddress)
+	}
+	for _, entry := range c.DynamicPorts.AllowedPorts {
+		if _, _, err := ParsePortRange(entry); err != nil {
+			return fmt.Errorf("dynamicPorts.allowedPorts: %w", err)
+		}
+	}
 	for _, port := range c.DynamicPorts.DeniedPorts {
 		if port < 1 || port > 65535 {
 			return fmt.Errorf("dynamicPorts.deniedPorts contains invalid port: %d", port)
@@ -453,6 +467,35 @@ func (c *Config) GetNsec() (string, error) {
 		return strings.TrimSpace(string(b)), nil
 	}
 	return "", errors.New("no nsec configured")
+}
+
+// ParsePortRange parses "8080" or "9000-9100" into an inclusive range.
+func ParsePortRange(entry string) (lo, hi int, err error) {
+	entry = strings.TrimSpace(entry)
+	a, b, isRange := strings.Cut(entry, "-")
+	if lo, err = strconv.Atoi(strings.TrimSpace(a)); err != nil {
+		return 0, 0, fmt.Errorf("invalid port entry %q", entry)
+	}
+	hi = lo
+	if isRange {
+		if hi, err = strconv.Atoi(strings.TrimSpace(b)); err != nil {
+			return 0, 0, fmt.Errorf("invalid port range %q", entry)
+		}
+	}
+	if lo < 1 || hi > 65535 || lo > hi {
+		return 0, 0, fmt.Errorf("invalid port entry %q", entry)
+	}
+	return lo, hi, nil
+}
+
+// ListenAddr returns host:port for the HTTP listener. The host defaults to
+// loopback so the daemon is never exposed on other interfaces by accident.
+func (c *Config) ListenAddr() string {
+	host := c.Tunnel.BindAddress
+	if host == "" {
+		host = "127.0.0.1"
+	}
+	return net.JoinHostPort(host, c.PortString())
 }
 
 // PortString returns the listen port as a string for net.Listen.

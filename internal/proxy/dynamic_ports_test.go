@@ -13,7 +13,7 @@ import (
 )
 
 func TestDynamicPortProxyRequiresSession(t *testing.T) {
-	h := NewDynamicPortProxy(auth.NewSessionManager(time.Hour), 9099, nil)
+	h := NewDynamicPortProxy(auth.NewSessionManager(time.Hour), 9099, nil, nil)
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/local/8080/", nil))
 	if w.Code != http.StatusForbidden {
@@ -36,7 +36,7 @@ func TestDynamicPortProxyForwardsToLoopbackAndStripsPrefix(t *testing.T) {
 
 	sm := auth.NewSessionManager(time.Hour)
 	sid := sm.CreateSession(httptest.NewRequest(http.MethodGet, "/", nil))
-	h := NewDynamicPortProxy(sm, 9099, nil)
+	h := NewDynamicPortProxy(sm, 9099, nil, []string{"1024-65535"})
 	req := httptest.NewRequest(http.MethodGet, "/local/"+strconv.Itoa(port)+"/api/value", nil)
 	req.AddCookie(&http.Cookie{Name: "dl_conn_session", Value: sid})
 	w := httptest.NewRecorder()
@@ -75,7 +75,7 @@ func TestDynamicPortProxyStripsAuthorizationHeader(t *testing.T) {
 
 	sm := auth.NewSessionManager(time.Hour)
 	sid := sm.CreateSession(httptest.NewRequest(http.MethodGet, "/", nil))
-	h := NewDynamicPortProxy(sm, 9099, nil)
+	h := NewDynamicPortProxy(sm, 9099, nil, []string{"1024-65535"})
 	req := httptest.NewRequest(http.MethodGet, "/local/"+strconv.Itoa(port)+"/api/value", nil)
 	// Authenticate via bearer (not cookie) so ValidateSession accepts the
 	// request, then confirm that exact session ID never reaches the backend.
@@ -94,7 +94,7 @@ func TestDynamicPortProxyStripsAuthorizationHeader(t *testing.T) {
 func TestDynamicPortProxyDeniesSensitivePorts(t *testing.T) {
 	sm := auth.NewSessionManager(time.Hour)
 	sid := sm.CreateSession(httptest.NewRequest(http.MethodGet, "/", nil))
-	h := NewDynamicPortProxy(sm, 9099, []int{8123})
+	h := NewDynamicPortProxy(sm, 9099, []int{8123}, []string{"1-65535"})
 	for _, port := range []int{22, 443, 8123, 9099, 9100} {
 		t.Run(strconv.Itoa(port), func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, "/local/"+strconv.Itoa(port)+"/", nil)
@@ -111,7 +111,7 @@ func TestDynamicPortProxyDeniesSensitivePorts(t *testing.T) {
 func TestDynamicPortProxyRejectsWebsocketAndMalformedPaths(t *testing.T) {
 	sm := auth.NewSessionManager(time.Hour)
 	sid := sm.CreateSession(httptest.NewRequest(http.MethodGet, "/", nil))
-	h := NewDynamicPortProxy(sm, 9099, nil)
+	h := NewDynamicPortProxy(sm, 9099, nil, []string{"1024-65535"})
 	for _, tc := range []struct {
 		path    string
 		upgrade bool
@@ -132,5 +132,44 @@ func TestDynamicPortProxyRejectsWebsocketAndMalformedPaths(t *testing.T) {
 		if w.Code != tc.status {
 			t.Errorf("path %q: status = %d, want %d (%s)", tc.path, w.Code, tc.status, strings.TrimSpace(w.Body.String()))
 		}
+	}
+}
+
+func TestDynamicPortProxyDefaultDenyAndAllowlist(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer backend.Close()
+	u, _ := url.Parse(backend.URL)
+	port, _ := strconv.Atoi(u.Port())
+
+	sm := auth.NewSessionManager(time.Hour)
+	sid := sm.CreateSession(httptest.NewRequest(http.MethodGet, "/", nil))
+	do := func(h *DynamicPortProxy) int {
+		req := httptest.NewRequest(http.MethodGet, "/local/"+strconv.Itoa(port)+"/", nil)
+		req.AddCookie(&http.Cookie{Name: "dl_conn_session", Value: sid})
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		return w.Code
+	}
+	ps := strconv.Itoa(port)
+	rng := strconv.Itoa(port-1) + "-" + strconv.Itoa(port+1)
+	for _, tc := range []struct {
+		name    string
+		denied  []int
+		allowed []string
+		want    int
+	}{
+		{"empty allowlist denies everything", nil, nil, http.StatusForbidden},
+		{"other port not allowed", nil, []string{"1"}, http.StatusForbidden},
+		{"exact port allowed", nil, []string{ps}, http.StatusNoContent},
+		{"range allowed", nil, []string{rng}, http.StatusNoContent},
+		{"denylist overrides allowlist", []int{port}, []string{ps}, http.StatusForbidden},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := do(NewDynamicPortProxy(sm, 9099, tc.denied, tc.allowed)); got != tc.want {
+				t.Fatalf("status = %d, want %d", got, tc.want)
+			}
+		})
 	}
 }
