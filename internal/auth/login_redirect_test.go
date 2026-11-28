@@ -3,7 +3,6 @@ package auth
 import (
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"testing"
 	"time"
 )
@@ -151,7 +150,8 @@ func TestHandleAuth_ExpiredTokenNavigationGoesToLogin(t *testing.T) {
 	}
 	time.Sleep(2 * time.Millisecond) // past the TTL
 
-	req := httptest.NewRequest("GET", "/auth?token="+url.QueryEscape(token)+"&redirect=%2Ffrigate%2F", nil)
+	req := httptest.NewRequest("GET", "/auth?redirect=%2Ffrigate%2F", nil)
+	req.Header.Set(TokenHeader, token)
 	req.Header.Set("Accept", "text/html")
 	w := httptest.NewRecorder()
 	h.HandleAuth(w, req)
@@ -180,7 +180,8 @@ func TestHandleAuth_ExpiredTokenXHRStays401(t *testing.T) {
 	}
 	time.Sleep(2 * time.Millisecond)
 
-	req := httptest.NewRequest("GET", "/auth?token="+url.QueryEscape(token)+"&redirect=%2Ffrigate%2F", nil)
+	req := httptest.NewRequest("GET", "/auth?redirect=%2Ffrigate%2F", nil)
+	req.Header.Set(TokenHeader, token)
 	req.Header.Set("Accept", "application/json")
 	w := httptest.NewRecorder()
 	h.HandleAuth(w, req)
@@ -205,7 +206,8 @@ func TestHandleAuth_ReusedTokenNavigationGoesToLogin(t *testing.T) {
 		t.Fatal("setup: first consume should succeed")
 	}
 
-	req := httptest.NewRequest("GET", "/auth?token="+url.QueryEscape(token)+"&redirect=%2Ffrigate%2F", nil)
+	req := httptest.NewRequest("GET", "/auth?redirect=%2Ffrigate%2F", nil)
+	req.Header.Set(TokenHeader, token)
 	req.Header.Set("Accept", "text/html")
 	w := httptest.NewRecorder()
 	h.HandleAuth(w, req)
@@ -226,7 +228,8 @@ func TestHandleAuth_LoginBounceRejectsOpenRedirect(t *testing.T) {
 	sm := NewSessionManager(time.Hour)
 	h := NewAuthHandler(tm, sm)
 
-	req := httptest.NewRequest("GET", "/auth?token=bogus&redirect=https%3A%2F%2Fevil.com", nil)
+	req := httptest.NewRequest("GET", "/auth?redirect=https%3A%2F%2Fevil.com", nil)
+	req.Header.Set(TokenHeader, "bogus")
 	req.Header.Set("Accept", "text/html")
 	w := httptest.NewRecorder()
 	h.HandleAuth(w, req)
