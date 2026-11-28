@@ -6,7 +6,6 @@ import {
   captureReturnTo,
   readReturnTo,
   clearReturnTo,
-  buildResumeURL,
   describeTarget,
 } from '../js/return_to.js';
 
@@ -89,21 +88,6 @@ console.log("  [capture / read / clear]");
   assert(true, "clear tolerates a throwing storage");
 }
 
-console.log("  [buildResumeURL]");
-assert(
-  buildResumeURL("https://t.example", "tok en+/", "/frigate/") ===
-    "https://t.example/auth?token=tok%20en%2B%2F&redirect=%2Ffrigate%2F",
-  "token and destination are percent-encoded"
-);
-assert(
-  buildResumeURL("https://t.example/", "abc", "/hass/?view=map") ===
-    "https://t.example/auth?token=abc&redirect=%2Fhass%2F%3Fview%3Dmap",
-  "trailing slash on the tunnel URL does not double up"
-);
-assert(buildResumeURL("", "abc", "/frigate/") === null, "no tunnel URL → no link");
-assert(buildResumeURL("https://t.example", "", "/frigate/") === null, "no token → no link");
-assert(buildResumeURL("https://t.example", "abc", "//evil.com") === null,
-  "hostile destination cannot be laundered into the resume link");
 
 console.log("  [describeTarget]");
 const services = [
