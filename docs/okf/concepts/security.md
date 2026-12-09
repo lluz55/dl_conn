@@ -204,7 +204,10 @@ Nenhum deles altera o protocolo Nostr.
    HTML de login de outra pessoa, e o usuário nunca veria uma página acionável.
    A resposta é o `403` que toda não-navegação já recebia. O CSP da SPA já
    traz `frame-ancestors 'none'`; o que faltava era a metade que alcança os
-   *outros* serviços da mesma origem.
+   *outros* serviços da mesma origem. Com `auth.embedOrigin` ligado, a
+   navegação de frame sem sessão recebe `401` com a página de
+   `auth-required` em vez do `403` (ver
+   [serviços embutidos](#serviços-embutidos-no-launcher-authembedorigin)).
 
 8. **Anonimização de IP nos logs** (`internal/auth/logip.go`, padrão ligado).
    IPv4 truncado no prefixo de rede (`10.0.66.*`) e IPv6 nos primeiros 48 bits
@@ -213,6 +216,82 @@ Nenhum deles altera o protocolo Nostr.
    costuma ser exportado para Loki/Datadog/Sentry. `auth.logIPs: false` grava
    `[redacted]`. Vale para auth, proxy, portas dinâmicas e telemetria, pela
    mesma função.
+
+## Serviços embutidos no launcher (`auth.embedOrigin`)
+
+O launcher no GitHub Pages tem URL fixa; a do túnel muda a cada restart. Com
+`auth.embedOrigin` (padrão vazio = desligado) e o modo "Abrir serviços: Nesta
+página" na SPA, o serviço abre num `<iframe>` sobre o launcher: os dados
+continuam passando pelo túnel, mas a barra de endereço fica no launcher e o
+hash carrega a rota (`#/frigate/review`), que sobrevive a reload e favorito.
+
+**Por que um cookie novo.** Dentro de um frame cujo topo é outro site, toda
+requisição ao túnel é *cross-site*: o `dl_conn_session` (`Lax`) nunca vai, e o
+frame não teria sessão. O resgate de token dentro do frame (POST de
+formulário com `Sec-Fetch-Dest: iframe` e `Origin` igual a `embedOrigin`)
+emite `dl_conn_embed`: `SameSite=None; Partitioned; Secure; HttpOnly`. O
+CHIPS amarra o cookie ao site do topo, então ele só existe em frames no
+launcher, nunca numa aba normal. É um nome separado para que um browser sem
+CHIPS (que descarta o `Partitioned`) não acabe com a sessão principal
+rebaixada para `None`.
+
+**O que substitui a proteção do `Lax`.** Com `None` o browser não recusa
+mais anexar o cookie a requisições cross-site, então o servidor recusa
+(`embedCookieUsable` em `internal/auth/embed.go`). O cookie só conta em:
+
+- requisições `Sec-Fetch-Site: same-origin`, ou seja, tudo o que o app
+  emoldurado faz;
+- a navegação GET do próprio frame (cross-site por construção, mas método
+  seguro e só renderizada onde `frame-ancestors` permite);
+- requisições sem fetch metadata cujo `Origin` é o próprio túnel. É o caso do
+  **handshake de WebSocket no Chromium**, que não manda `Sec-Fetch-Site`
+  (medido no Chromium 152; o Firefox 155 manda `same-origin`).
+
+Qualquer outra requisição (fetch/POST cross-site, inclusive do próprio
+launcher) é tratada como sem sessão.
+
+**Enquadramento.** Com a opção ligada, toda resposta proxied recebe
+`Content-Security-Policy: frame-ancestors 'self' <embedOrigin>`; o
+`X-Frame-Options` e o `frame-ancestors` do backend são removidos (o resto da
+CSP dele é mantido), porque duas políticas se intersectam e um backend com
+`frame-ancestors 'none'` continuaria inenquadrável. A SPA do daemon mantém
+`frame-ancestors 'none'`.
+
+**Bridge.** O launcher não lê a localização de um frame de outra origem. Uma
+navegação de frame que devolve HTML recebe `<script src="/js/frame_bridge.js">`
+como primeiro elemento do `<head>` (script externo, para passar numa CSP de
+backend sem `'unsafe-inline'`), que avisa o launcher da rota por
+`postMessage` com `targetOrigin = embedOrigin`. O launcher
+(`web/js/embed_view.js`) só aceita mensagens da origem do túnel **e** da
+janela do frame que ele criou (todos os serviços compartilham a origem), e a
+rota passa por `sanitizeNext` antes de ir para o hash. Sem sessão, a navegação
+do frame recebe uma página cujo único conteúdo é o bridge, anunciando
+`auth-required`; o launcher pede um token novo pelo Nostr uma vez e, se o
+daemon recusar de novo, para e explica em vez de entrar em loop.
+
+**Frame sandboxed.** `allow-scripts allow-same-origin allow-forms
+allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals`,
+sem `allow-top-navigation`: o app emoldurado não navega o launcher, que
+guarda a chave Nostr em memória. `allow-same-origin` só é seguro porque a
+origem do frame (túnel) difere da do launcher. A CSP da SPA ganhou
+`frame-src https://*.trycloudflare.com`.
+
+**Limites conhecidos.**
+
+- Todo o `https://<usuario>.github.io/*` é um único site para o CHIPS:
+  qualquer outro repositório Pages do mesmo usuário compartilha a partição e
+  pode enquadrar os serviços.
+- Num browser sem CHIPS e com cookies de terceiros liberados, o
+  `dl_conn_embed` é um cookie `None` comum; a regra acima continua barrando
+  POST/fetch cross-site, e `frame-ancestors` continua barrando a renderização.
+- Safari/iOS não foi testado.
+- `/local/<porta>/` (portas dinâmicas) não recebe o bridge nem o
+  `frame-ancestors`.
+
+Validado na prática contra Frigate e Zigbee2MQTT reais (Chromium com cookies
+de terceiros bloqueados e Firefox): render, APIs, snapshots, vídeo, os dois
+WebSockets do Frigate, link direto pelo hash, rota acompanhando um clique no
+app e renovação de sessão expirada.
 
 ## Superfície do token de autenticação
 
@@ -293,8 +372,11 @@ segurar a chave depois do uso", não "a chave não pode ser lida de
 
 - `internal/auth/ratelimit.go`, `internal/auth/logip.go`,
   `internal/auth/stepup.go`, `internal/auth/handler.go`,
-  `internal/auth/login_redirect.go`, `internal/auth/session.go`
-- `internal/proxy/router.go` (remoção de `Authorization`), `internal/proxy/dynamic_ports.go`
+  `internal/auth/login_redirect.go`, `internal/auth/session.go`,
+  `internal/auth/embed.go` (cookie e regras do modo embutido)
+- `internal/proxy/router.go` (remoção de `Authorization`), `internal/proxy/dynamic_ports.go`,
+  `internal/proxy/embed.go` (`frame-ancestors`, injeção do bridge)
+- `web/js/embed_view.js`, `web/js/frame_bridge.js` (modo embutido no launcher)
 - `internal/telemetry/handler.go` (cache + rate limit)
 - `cmd/dl_conn/main.go` (headers, roteamento, zeragem da chave)
 - `internal/nostr/crypto.go` (finalizador do keypair)

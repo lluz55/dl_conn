@@ -4,6 +4,22 @@ type: log
 
 # Log de curadoria do conhecimento
 
+## 2026-12-09
+
+- **Serviços embutidos no launcher (`auth.embedOrigin`, opt-in).** Com a
+  opção no daemon e "Abrir serviços: Nesta página" na SPA do GitHub Pages, o
+  serviço abre num iframe sobre o launcher e a URL fica fixa, com a rota no
+  hash. Decisões: cookie separado `dl_conn_embed` (`None; Partitioned`) em vez
+  de relaxar o `dl_conn_session`; aceito só em requisições same-origin, na
+  navegação GET do frame, ou sem fetch metadata com `Origin` do próprio túnel
+  (o handshake de WebSocket do Chromium não manda `Sec-Fetch-Site`, o que só
+  apareceu no teste com o Frigate real); `frame-ancestors 'self' <origem>` em
+  toda resposta proxied, substituindo o do backend; bridge `postMessage`
+  injetado como script externo no `<head>` das navegações de frame. Prova de
+  conceito antes (Chromium/Firefox, três modos de cookie) e validação contra
+  Frigate e Zigbee2MQTT reais. Safari/iOS fora do escopo por ora. Ver
+  [security.md](concepts/security.md#serviços-embutidos-no-launcher-authembedorigin).
+
 ## 2026-10-10
 
 - **Diagnóstico e mitigação de indisponibilidade do backend `dsh` (0.2.0-rc.2):**

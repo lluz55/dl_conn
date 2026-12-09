@@ -48,6 +48,7 @@ Copie `config.example.yaml` para `config.yaml` e ajuste:
 - `auth.rateLimitPerSec` / `auth.rateLimitBurst` — teto de requisições a `/auth` por endereço de cliente (padrões 10/s e 20)
 - `auth.logIPs` — `false` grava `[redacted]` em vez do endereço anonimizado (padrão: anonimizado)
 - `auth.partitionedCookies` — adiciona o atributo CHIPS `Partitioned` aos cookies emitidos
+- `auth.embedOrigin` — origem (ex.: `https://lluz55.github.io`) autorizada a mostrar os serviços dentro de um iframe, com a URL fixa no launcher; vazio = desabilitado. Ver [security.md](docs/okf/concepts/security.md#serviços-embutidos-no-launcher-authembedorigin)
 - `auth.stepUpProtected` — rotas que exigem prova de step-up além da sessão (vazio = desabilitado)
 - `services` — lista de serviços expostos (prefixo, target, WebSocket); `forwardAuthorization: true` em um serviço é a única forma de ele receber o `Authorization` do chamador
 - `servicesDir` — diretório drop-in de serviços (`*.yaml`); monitorado para recarga a quente sem root e sem restart do daemon

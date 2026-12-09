@@ -131,6 +131,20 @@ precisa migrar para `POST` ou `X-Dl-Conn-Token`.
 - TTL padrão: 4h (configurável via `auth.sessionTTL`)
 - Token de uso único: 120s (configurável via `auth.tokenTTL`)
 
+### Serviço "Nesta página" fica em branco ou pede renovação em loop
+O modo embutido (URL fixa no launcher do GitHub Pages) precisa das duas
+pontas:
+
+- Daemon: `services.dl-conn.settings.auth.embedOrigin = "https://<usuario>.github.io";`
+  (origem exata: `https`, sem caminho nem barra final). No boot o log mostra
+  `embedding enabled: proxied services may be framed by …`.
+- SPA no Pages: Aparência → Abrir serviços → **Nesta página**.
+
+Sem a opção no daemon, o launcher avisa depois de 15 s ("O serviço não
+respondeu…") ou após uma renovação recusada; "Abrir em nova aba" continua
+funcionando. Detalhes e limites em
+[security.md](okf/concepts/security.md#serviços-embutidos-no-launcher-authembedorigin).
+
 ## Performance
 
 - **Latência de descoberta:** < 1.5s (Nostr → token → resposta)
