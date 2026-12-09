@@ -208,6 +208,14 @@ type AuthConfig struct {
 	// older clients (which never send it back) on the plain path until
 	// CHIPS support is worth relying on.
 	PartitionedCookies bool `mapstructure:"partitionedCookies"`
+	// EmbedOrigin is the one origin (e.g. "https://lluz55.github.io") allowed
+	// to show proxied services inside an <iframe>. Empty (the default) keeps
+	// embedding off. When set, a token redeemed from a frame on that origin
+	// issues a separate SameSite=None; Partitioned session cookie, every
+	// proxied response carries frame-ancestors for 'self' and this origin,
+	// and framed HTML pages get the frame bridge injected so the embedding
+	// page can follow the app's route. See docs/okf/concepts/security.md.
+	EmbedOrigin string `mapstructure:"embedOrigin"`
 	// StepUpProtected lists the endpoints that additionally require a
 	// step-up proof. Empty (the default) keeps every route protected by the
 	// session alone, which is today's behavior.
@@ -302,6 +310,7 @@ func LoadWithServicesDir(configPath, servicesDirOverride string) (*Config, error
 	v.SetDefault("auth.rateLimitPerSec", 10.0)
 	v.SetDefault("auth.rateLimitBurst", 20)
 	v.SetDefault("auth.partitionedCookies", false)
+	v.SetDefault("auth.embedOrigin", "")
 	v.SetDefault("telemetry.enabled", true)
 	v.SetDefault("telemetry.intervalSeconds", 10)
 	v.SetDefault("telemetry.retentionDays", 7)
@@ -401,6 +410,10 @@ func (c *Config) Validate() error {
 		}
 	}
 
+	if c.Auth.EmbedOrigin != "" && !isHTTPSOrigin(c.Auth.EmbedOrigin) {
+		return fmt.Errorf("auth.embedOrigin must be an https origin with no path, e.g. https://user.github.io: %q", c.Auth.EmbedOrigin)
+	}
+
 	for _, s := range c.Services {
 		if err := s.Validate(); err != nil {
 			return fmt.Errorf("service %q: %w", s.ID, err)
@@ -411,6 +424,19 @@ func (c *Config) Validate() error {
 	}
 
 	return nil
+}
+
+// isHTTPSOrigin reports whether s is exactly a serialized https origin —
+// scheme and host, nothing after. The value is compared byte for byte with
+// the browser's Origin header, which never carries a path or a trailing slash,
+// so anything else would silently never match.
+func isHTTPSOrigin(s string) bool {
+	u, err := url.Parse(s)
+	if err != nil {
+		return false
+	}
+	return u.Scheme == "https" && u.Host != "" && u.User == nil &&
+		u.Path == "" && u.RawQuery == "" && u.Fragment == "" && !u.ForceQuery
 }
 
 // reservedRoutePrefixes lists the mux patterns cmd/dl_conn/main.go registers

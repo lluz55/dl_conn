@@ -132,6 +132,12 @@ func (h *AuthHandler) HandleAuth(w http.ResponseWriter, r *http.Request) {
 		// Sending the browser to the login page turns that into a login
 		// that resumes the trip, instead of a dead end the user can only
 		// escape by finding the SPA themselves.
+		// A redemption into an embedded frame cannot show the login page;
+		// the embedding page is told instead, and fetches a fresh token.
+		if h.sessions.EmbedRedemption(r) {
+			WriteFrameAuthRequired(w, h.sessions.EmbedOrigin(), redirect)
+			return
+		}
 		// POST as a top-level form submission is a real navigation and gets
 		// the same login bounce as GET. fetch() POSTs stay on the machine-
 		// readable 401 path.
@@ -148,7 +154,11 @@ func (h *AuthHandler) HandleAuth(w http.ResponseWriter, r *http.Request) {
 	}
 
 	sessionID := h.sessions.CreateSession(r)
-	h.sessions.SetSessionCookie(w, sessionID)
+	if h.sessions.EmbedRedemption(r) {
+		h.sessions.SetEmbedCookie(w, sessionID)
+	} else {
+		h.sessions.SetSessionCookie(w, sessionID)
+	}
 
 	h.issue(w, r, redirect, false)
 }
@@ -191,6 +201,10 @@ func (h *AuthHandler) readCredentials(r *http.Request) (token, redirect string, 
 // status, because following a redirect would be handed the SPA shell where
 // it asked for a status.
 func (h *AuthHandler) reject(w http.ResponseWriter, r *http.Request, redirect string, status int, message string) {
+	if h.sessions.EmbedRedemption(r) {
+		WriteFrameAuthRequired(w, h.sessions.EmbedOrigin(), redirect)
+		return
+	}
 	if r.Method != http.MethodPost && IsDocumentNavigation(r) {
 		RedirectToLogin(w, r, redirect)
 		return
@@ -261,7 +275,9 @@ func (h *AuthHandler) issue(w http.ResponseWriter, r *http.Request, redirectPara
 		http.Redirect(w, r, SafeRedirect(redirectParam), http.StatusFound)
 		return
 	}
-	if IsFormSubmission(r) {
+	// A redemption into an embedded frame is a navigation of that frame and
+	// follows the same 303; only the cookie it carries differs.
+	if IsFormSubmission(r) || h.sessions.EmbedRedemption(r) {
 		w.Header().Set("Cache-Control", "no-store")
 		http.Redirect(w, r, SafeRedirect(redirectParam), http.StatusSeeOther)
 		return

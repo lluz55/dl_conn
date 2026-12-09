@@ -19,6 +19,7 @@ type SessionManager struct {
 	// (see config.AuthConfig). They are read-only after construction.
 	anonymizeLogs bool
 	partitioned   bool
+	embedOrigin   string
 }
 
 // Options configures a SessionManager beyond its TTL. The zero value is the
@@ -29,6 +30,9 @@ type Options struct {
 	AnonymizeLogs bool
 	// Partitioned adds the CHIPS attribute to every cookie issued.
 	Partitioned bool
+	// EmbedOrigin is the origin allowed to frame proxied services; empty
+	// disables embedding. See embed.go.
+	EmbedOrigin string
 }
 
 // Session represents an authenticated user session.
@@ -57,6 +61,7 @@ func NewSessionManagerWithOptions(ttl time.Duration, opts Options) *SessionManag
 		ttl:           ttl,
 		anonymizeLogs: opts.AnonymizeLogs,
 		partitioned:   opts.Partitioned,
+		embedOrigin:   opts.EmbedOrigin,
 	}
 	go sm.cleanupLoop()
 	return sm
@@ -223,6 +228,10 @@ func (sm *SessionManager) GetSessionID(r *http.Request) string {
 	cookie, err := r.Cookie("dl_conn_session")
 	if err == nil && cookie.Value != "" {
 		return cookie.Value
+	}
+	// The embedded-frame cookie, only where it is not a CSRF vector.
+	if id := sm.embedSessionID(r); id != "" {
+		return id
 	}
 	// Check Authorization header
 	authHeader := r.Header.Get("Authorization")

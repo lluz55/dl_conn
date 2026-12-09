@@ -158,7 +158,15 @@ func (rt *Router) buildProxy(i int) {
 		if prefix != "" {
 			relocateRedirect(resp, prefix)
 		}
-		if prefix == "" || !isRewritableContentType(resp.Header.Get("Content-Type")) {
+		embedOrigin := rt.embedOrigin()
+		if embedOrigin != "" {
+			applyFrameAncestors(resp.Header, embedOrigin)
+		}
+		contentType := resp.Header.Get("Content-Type")
+		rewrite := prefix != "" && isRewritableContentType(contentType)
+		inject := embedOrigin != "" && isEmbedNavContext(resp.Request.Context()) &&
+			isHTML(contentType) && resp.Header.Get("Content-Encoding") == ""
+		if !rewrite && !inject {
 			return nil
 		}
 		body, err := io.ReadAll(resp.Body)
@@ -166,7 +174,13 @@ func (rt *Router) buildProxy(i int) {
 			return err
 		}
 		resp.Body.Close()
-		rewritten := rewriteAssetPaths(body, prefix)
+		rewritten := body
+		if rewrite {
+			rewritten = rewriteAssetPaths(rewritten, prefix)
+		}
+		if inject {
+			rewritten = injectFrameBridge(rewritten, embedOrigin)
+		}
 		resp.Body = io.NopCloser(bytes.NewReader(rewritten))
 		resp.ContentLength = int64(len(rewritten))
 		resp.Header.Set("Content-Length", strconv.Itoa(len(rewritten)))
@@ -287,6 +301,12 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			auth.RedirectToLogin(w, r, auth.RequestTarget(r))
 			return
 		}
+		// The embedded counterpart: the login page cannot be shown in a
+		// frame, so the embedding page is told to redeem a fresh token.
+		if rt.isEmbeddedNavigation(r) {
+			auth.WriteFrameAuthRequired(w, rt.embedOrigin(), auth.RequestTarget(r))
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusForbidden)
 		w.Write([]byte(`{"error":"forbidden: authenticate at /auth"}`))
@@ -304,17 +324,21 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// Remember what the browser is looking at before answering, so both the
 	// redirect below and the page it lands on carry the cookie.
-	if isDocumentNavigation(r) && !svc.Hidden && matchPathPrefix(r.URL.Path, svc.Prefix) {
-		rt.setServiceCookie(w, svc.ID)
+	if rt.isPageNavigation(r) && !svc.Hidden && matchPathPrefix(r.URL.Path, svc.Prefix) {
+		rt.setServiceCookie(w, r, svc.ID)
 	}
 
 	if rt.bootstrapLaunchSession(w, r, svc) {
 		return
 	}
 
-	if target := trailingSlashRedirect(r, svc); target != "" {
+	if target := trailingSlashRedirect(r, svc, rt.isPageNavigation(r)); target != "" {
 		http.Redirect(w, r, target, http.StatusFound)
 		return
+	}
+
+	if rt.isEmbeddedNavigation(r) {
+		r = r.WithContext(context.WithValue(r.Context(), embedNavKey{}, true))
 	}
 
 	rt.mu.RLock()
@@ -339,7 +363,7 @@ const maxLaunchURLBytes = 4096
 func (rt *Router) bootstrapLaunchSession(w http.ResponseWriter, r *http.Request, svc *config.ServiceConfig) bool {
 	if svc.LaunchTokenFile == "" || r.Method != http.MethodGet ||
 		(r.URL.Path != svc.Prefix && r.URL.Path != svc.Prefix+"/") ||
-		r.URL.RawQuery != "" || !isDocumentNavigation(r) || hasBootstrappedLaunchSession(r, svc) {
+		r.URL.RawQuery != "" || !rt.isPageNavigation(r) || hasBootstrappedLaunchSession(r, svc) {
 		return false
 	}
 
@@ -401,21 +425,26 @@ func (rt *Router) bootstrapLaunchSession(w http.ResponseWriter, r *http.Request,
 	// Strict cookies are withheld during that cross-site redirect chain,
 	// causing another bootstrap on every GET. Lax permits top-level safe
 	// navigation while retaining protection against cross-site subrequests.
-	cookie.SameSite = http.SameSiteLaxMode
+	// Inside an embedded frame Lax is never sent, so there it is
+	// None+Partitioned (see frameCookieAttrs).
+	sameSite, partitioned := rt.frameCookieAttrs(r)
+	cookie.SameSite = sameSite
+	cookie.Partitioned = partitioned
 	http.SetCookie(w, cookie)
 	// This marker distinguishes a root-scoped cookie issued by this proxy from
 	// the legacy prefix-scoped cookie. Without it, an existing legacy cookie on
 	// /dsh/ would suppress the migration bootstrap and root-relative APIs would
 	// continue to receive no credential.
 	http.SetCookie(w, &http.Cookie{
-		Name:     launchBootstrapCookieName(svc),
-		Value:    "1",
-		Path:     svc.Prefix + "/",
-		Expires:  cookie.Expires,
-		MaxAge:   cookie.MaxAge,
-		Secure:   true,
-		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
+		Name:        launchBootstrapCookieName(svc),
+		Value:       "1",
+		Path:        svc.Prefix + "/",
+		Expires:     cookie.Expires,
+		MaxAge:      cookie.MaxAge,
+		Secure:      true,
+		HttpOnly:    true,
+		SameSite:    sameSite,
+		Partitioned: partitioned,
 	})
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
@@ -513,14 +542,16 @@ func (rt *Router) matchServiceCookie(r *http.Request) *config.ServiceConfig {
 // it. Written on document navigations only — a sub-resource fetch doesn't
 // change which app the user is in — and never for a hidden service, which is
 // plumbing rather than something to be "in".
-func (rt *Router) setServiceCookie(w http.ResponseWriter, id string) {
+func (rt *Router) setServiceCookie(w http.ResponseWriter, r *http.Request, id string) {
+	sameSite, partitioned := rt.frameCookieAttrs(r)
 	http.SetCookie(w, &http.Cookie{
-		Name:     serviceCookieName,
-		Value:    id,
-		Path:     "/",
-		HttpOnly: true,
-		Secure:   true,
-		SameSite: http.SameSiteLaxMode,
+		Name:        serviceCookieName,
+		Value:       id,
+		Path:        "/",
+		HttpOnly:    true,
+		Secure:      true,
+		SameSite:    sameSite,
+		Partitioned: partitioned,
 	})
 }
 
@@ -553,8 +584,8 @@ func isDocumentNavigation(r *http.Request) bool {
 // handshake on a bare prefix means that exact path (a browser can't follow
 // a redirect on an upgrade request at all), and hidden services are
 // plumbing, never something a user navigates to.
-func trailingSlashRedirect(r *http.Request, svc *config.ServiceConfig) string {
-	if svc.Hidden || r.URL.Path != svc.Prefix || !isDocumentNavigation(r) {
+func trailingSlashRedirect(r *http.Request, svc *config.ServiceConfig, navigation bool) string {
+	if svc.Hidden || r.URL.Path != svc.Prefix || !navigation {
 		return ""
 	}
 	target := svc.Prefix + "/"

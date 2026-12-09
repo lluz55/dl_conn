@@ -400,3 +400,34 @@ func TestServiceConfig_ValidateOriginHost(t *testing.T) {
 		}
 	}
 }
+
+func TestValidate_EmbedOrigin(t *testing.T) {
+	base := func(origin string) *Config {
+		return &Config{
+			Nostr: NostrConfig{
+				Relays:          []string{"wss://relay.damus.io"},
+				AuthorizedNpubs: []string{"npub1x"},
+			},
+			Tunnel: TunnelConfig{ListenPort: 9099},
+			Auth:   AuthConfig{EmbedOrigin: origin},
+			Services: []ServiceConfig{
+				{ID: "hass", Name: "HA", Prefix: "/hass", Target: "http://10.0.66.1:8123"},
+			},
+		}
+	}
+	for _, ok := range []string{"", "https://lluz55.github.io", "https://example.com:8443"} {
+		if err := base(ok).Validate(); err != nil {
+			t.Errorf("EmbedOrigin %q: unexpected error %v", ok, err)
+		}
+	}
+	// The value is compared byte for byte with the Origin header, which never
+	// carries a path, a trailing slash or plain http.
+	for _, bad := range []string{
+		"http://lluz55.github.io", "https://lluz55.github.io/", "https://lluz55.github.io/dl_conn",
+		"lluz55.github.io", "https://u@lluz55.github.io", "https://lluz55.github.io?x=1", "*",
+	} {
+		if err := base(bad).Validate(); err == nil || !strings.Contains(err.Error(), "auth.embedOrigin") {
+			t.Errorf("EmbedOrigin %q: error = %v, want auth.embedOrigin error", bad, err)
+		}
+	}
+}

@@ -101,7 +101,11 @@ func run(cmd *cobra.Command, _ []string) error {
 	sessionMgr := auth.NewSessionManagerWithOptions(cfg.Auth.SessionTTL, auth.Options{
 		AnonymizeLogs: cfg.Auth.LogsIPs(),
 		Partitioned:   cfg.Auth.PartitionedCookies,
+		EmbedOrigin:   cfg.Auth.EmbedOrigin,
 	})
+	if cfg.Auth.EmbedOrigin != "" {
+		log.Printf("embedding enabled: proxied services may be framed by %s", cfg.Auth.EmbedOrigin)
+	}
 	tokenMgrCleanup(ctx, tokenMgr)
 	sessionMgrCleanup(ctx, sessionMgr)
 
