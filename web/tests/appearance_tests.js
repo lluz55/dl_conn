@@ -110,10 +110,12 @@ function runAppearancePanel() {
     themeGroup: makeGroup("themeChoice", ["light", "dark", "system"]),
     paletteGroup: makeGroup("paletteChoice", ["azure", "evergreen", "ember", "iris"]),
     densityGroup: makeGroup("densityChoice", ["compact", "comfortable"]),
+    openModeGroup: makeGroup("openModeChoice", ["tab", "embed"]),
   };
   const src = extractFunction(app, "setupAppearancePanel");
   const run = new Function(
     "wireDialog", "openDialog", "closeDialog", "el", "document", "localStorage", "applyAppearance",
+    "OPEN_MODE_KEY", "syncAppearanceControls",
     src + "\nreturn setupAppearancePanel();",
   );
   run(
@@ -124,6 +126,8 @@ function runAppearancePanel() {
     { addEventListener: () => {} },
     localStorage,
     () => { applies++; },
+    "dl_conn_open_mode",
+    () => {},
   );
   return { localStorage, applies: () => applies, el };
 }
@@ -165,6 +169,12 @@ console.log("\n=== Appearance tests ===");
     'clicking "Compacta" persists dl_conn_density=compact',
   );
   assert(applies() === 3, "all three axes re-apply the appearance");
+
+  clickChoice(el.openModeGroup, "embed");
+  assert(
+    localStorage.getItem("dl_conn_open_mode") === "embed",
+    'clicking "Nesta página" persists dl_conn_open_mode=embed',
+  );
 }
 
 /* A click lands on the label inside the button, not the button itself. */

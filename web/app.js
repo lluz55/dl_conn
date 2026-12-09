@@ -45,6 +45,13 @@ import {
   requestStepUp,
   serviceHref,
 } from './js/api_client.js';
+import {
+  EmbedView,
+  OPEN_MODE_KEY,
+  isStaticLauncher,
+  pathFromHash,
+  readOpenMode,
+} from './js/embed_view.js';
 
 (function () {
   "use strict";
@@ -210,7 +217,19 @@ import {
     returnBannerText: $("return-banner-text"),
     returnBannerLink: $("return-banner-link"),
     btnReturnCancel: $("btn-return-cancel"),
+    embedView: $("embed-view"),
+    embedTitle: $("embed-title"),
+    embedStatus: $("embed-status"),
+    embedFrameWrap: $("embed-frame-wrap"),
+    btnEmbedClose: $("btn-embed-close"),
+    btnEmbedReload: $("btn-embed-reload"),
+    btnEmbedTab: $("btn-embed-tab"),
+    openModeSection: $("open-mode-section"),
+    openModeGroup: $("open-mode-group"),
   };
+
+  /** Services opened inside the page (static launcher only); see embed_view.js. */
+  let embedView = null;
 
   let expiryTimer = null;
   let discoveryTimer = null;
@@ -2281,7 +2300,47 @@ import {
     setupHistoryControls();
     setupAppearancePanel();
     setupStatusRail();
+    setupEmbedView();
     checkVaultState();
+  }
+
+  /**
+   * Wire the in-page service view. Only a static launcher gets it: the copy
+   * served by the daemon already shares the tunnel's origin, so a new tab
+   * there loses nothing. A launcher URL carrying a service route in its hash
+   * (`#/frigate/review`) reopens that route once discovery delivers a token.
+   */
+  function setupEmbedView() {
+    if (!isStaticLauncher(window.location) || !el.embedView) return;
+    if (el.openModeSection) el.openModeSection.classList.remove("hidden");
+    embedView = new EmbedView({
+      root: el.embedView,
+      title: el.embedTitle,
+      status: el.embedStatus,
+      frameWrap: el.embedFrameWrap,
+      hooks: {
+        takeToken: () => {
+          const token = state.authToken;
+          state.authToken = null;
+          return token;
+        },
+        requestToken: () => { onRefreshServices(); },
+        openInTab: (path) => openServiceInTab(path),
+        describe: (path) => describeTarget(path, state.services),
+      },
+    });
+    el.btnEmbedClose.addEventListener("click", () => embedView.close());
+    el.btnEmbedReload.addEventListener("click", () => embedView.reload());
+    el.btnEmbedTab.addEventListener("click", () => embedView.openInTab());
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && embedView.isOpen) embedView.close();
+    });
+    const initial = pathFromHash(window.location.hash);
+    if (initial && readOpenMode(localStorage) === "embed") embedView.openLater(initial);
+  }
+
+  function embedPreferred() {
+    return Boolean(embedView) && readOpenMode(localStorage) === "embed";
   }
 
   function checkVaultState() {
@@ -2626,6 +2685,7 @@ import {
     } else if (event === "locked") {
       revokeServerSession();
       clearStepUp();
+      if (embedView) embedView.close();
       state.pendingIdentity = null;
       el.app.setAttribute("data-phase", "setup");
       el.btnLockSession.classList.add("hidden");
@@ -3091,6 +3151,9 @@ import {
     // The token that just arrived is the missing piece of the interrupted
     // trip — this is the earliest moment the return can actually work.
     resumeReturnTo();
+    // Likewise for a service waiting in the in-page view (a launcher hash,
+    // an expired frame session, or a rotated tunnel).
+    if (embedView) embedView.onDiscovery(state.tunnelURL);
   }
 
   /**
@@ -3268,6 +3331,17 @@ import {
    * already led.
    */
   function openService(redirectPath) {
+    if (!state.tunnelURL) return;
+    if (embedPreferred()) {
+      const token = state.authToken;
+      state.authToken = null;
+      embedView.open(state.tunnelURL, redirectPath, token);
+      return;
+    }
+    openServiceInTab(redirectPath);
+  }
+
+  function openServiceInTab(redirectPath) {
     if (!state.tunnelURL) return;
     if (state.authToken) {
       const token = state.authToken;
@@ -4628,6 +4702,7 @@ import {
     const density = localStorage.getItem("dl_conn_density") || "comfortable";
     const effective = (density === "compact" && coarsePointer.matches) ? "comfortable" : density;
     mark(el.densityGroup, "densityChoice", effective);
+    mark(el.openModeGroup, "openModeChoice", readOpenMode(localStorage));
   }
 
   function setupTheme() {
@@ -4750,6 +4825,7 @@ import {
     choose(el.themeGroup, "themeChoice", "dl_conn_theme", applyAppearance);
     choose(el.paletteGroup, "paletteChoice", "dl_conn_palette", applyAppearance);
     choose(el.densityGroup, "densityChoice", "dl_conn_density", applyAppearance);
+    choose(el.openModeGroup, "openModeChoice", OPEN_MODE_KEY, syncAppearanceControls);
   }
 
   function truncateNpub(npub) {

@@ -1631,6 +1631,61 @@ body {
   object-fit: cover;
 }
 
+/* ── In-page service view ─────────────────────────────────────────── */
+/* Full-viewport at every breakpoint: the service is the whole point of the
+   screen while it is open, and its own layout already adapts to the width. */
+.embed-view {
+  position: fixed; inset: 0; z-index: 90;
+  display: flex; flex-direction: column;
+  background: var(--color-bg);
+}
+
+.embed-bar {
+  display: flex; align-items: center; gap: var(--gap-xs);
+  padding: var(--gap-xs) var(--gap-sm);
+  padding-top: max(var(--gap-xs), env(safe-area-inset-top));
+  background: var(--color-elevated);
+  border-bottom: 1px solid var(--color-outline);
+  box-shadow: var(--elev-1);
+}
+
+.embed-title {
+  margin: 0; min-width: 0;
+  font-family: var(--font-display);
+  font-size: var(--fs-md); font-weight: var(--fw-semibold);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+.embed-status {
+  flex: 1 1 auto; min-width: 0;
+  font-size: var(--fs-sm); color: var(--color-text-3);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+.embed-frame-wrap {
+  flex: 1 1 auto; min-height: 0;
+  display: flex;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.embed-frame {
+  flex: 1 1 auto;
+  width: 100%; height: 100%;
+  border: 0;
+  background: var(--color-surface);
+}
+
+/* The page underneath must not scroll behind the frame. */
+body.embed-open { overflow: hidden; }
+
+/* On a phone the status line gets its own row rather than squeezing the
+   title to nothing. */
+@media (max-width: 639px) {
+  .embed-bar { flex-wrap: wrap; }
+  .embed-title { flex: 1 1 0; }
+  .embed-status { order: 1; flex-basis: 100%; white-space: normal; }
+}
+
 /* ── Misc ─────────────────────────────────────────────────────────── */
 .hidden { display: none !important; }
 

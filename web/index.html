@@ -14,7 +14,11 @@
        code execution, and is not the vector CSP is defending here.
 
        frame-ancestors is absent because browsers ignore it in <meta>; the
-       daemon sends it as a real header (see securityHeaders in main.go). -->
+       daemon sends it as a real header (see securityHeaders in main.go).
+
+       frame-src admits only tunnel origins: the in-page service view
+       (js/embed_view.js) frames the service, sandboxed, and a frame on
+       another origin cannot reach this page's memory or storage. -->
   <meta http-equiv="Content-Security-Policy" content="
     default-src 'self';
     script-src 'self';
@@ -22,6 +26,7 @@
     img-src 'self' data: blob:;
     media-src 'self' blob:;
     connect-src 'self' https: wss:;
+    frame-src https://*.trycloudflare.com;
     font-src 'self';
     form-action 'self' https:;
     base-uri 'none';
@@ -177,6 +182,16 @@
           <button type="button" class="seg" data-density-choice="comfortable">Confortável</button>
         </div>
         <p class="status-sub">A densidade compacta só vale em ponteiro fino: alvos de toque nunca ficam abaixo de 44px.</p>
+      </fieldset>
+
+      <!-- Only on a static launcher (GitHub Pages); see setupEmbedView. -->
+      <fieldset class="sheet-group hidden" id="open-mode-section">
+        <legend class="sheet-legend">Abrir serviços</legend>
+        <div class="seg-group seg-group--wide" id="open-mode-group" role="group" aria-label="Abrir serviços">
+          <button type="button" class="seg" data-open-mode-choice="tab">Nova aba</button>
+          <button type="button" class="seg" data-open-mode-choice="embed">Nesta página</button>
+        </div>
+        <p class="status-sub">Nesta página, o endereço fica fixo e o serviço abre sobre o dl_conn. Requer <code>auth.embedOrigin</code> no daemon.</p>
       </fieldset>
     </div>
 
@@ -818,6 +833,26 @@
     </main>
   </div>
 
+  <!-- In-page service view (static launcher, "Nesta página"): the service in
+       a sandboxed frame over the app. The frame itself is created by
+       js/embed_view.js, per load, so a stale one never receives a token. -->
+  <div id="embed-view" class="embed-view hidden" role="dialog" aria-modal="true" aria-labelledby="embed-title">
+    <div class="embed-bar">
+      <button id="btn-embed-close" class="btn-icon" aria-label="Voltar ao dl_conn" data-tip="Voltar ao dl_conn">
+        <svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>
+      </button>
+      <h2 id="embed-title" class="embed-title">Serviço</h2>
+      <span id="embed-status" class="embed-status" role="status" aria-live="polite"></span>
+      <button id="btn-embed-reload" class="btn-icon" aria-label="Recarregar serviço" data-tip-end data-tip="Recarregar">
+        <svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg>
+      </button>
+      <button id="btn-embed-tab" class="btn-icon" aria-label="Abrir em nova aba" data-tip-end data-tip="Abrir em nova aba">
+        <svg class="icon" aria-hidden="true"><use href="#i-launch"></use></svg>
+      </button>
+    </div>
+    <div id="embed-frame-wrap" class="embed-frame-wrap"></div>
+  </div>
+
   <!-- QR scanner overlay (nsec) -->
   <div id="qr-overlay" class="qr-overlay hidden" role="dialog" aria-modal="true" aria-label="Leitor de QR do nsec">
     <div class="qr-overlay-inner">
@@ -832,6 +867,6 @@
     </div>
   </div>
 
-  <script type="module" src="./app.js?v=20261005-3"></script>
+  <script type="module" src="./app.js?v=20261209-1"></script>
 </body>
 </html>
