@@ -36,9 +36,13 @@ type TunnelConfig struct {
 	// ephemeral *.trycloudflare.com hostname that changes on every restart.
 	// "named" runs a pre-provisioned, remotely managed Cloudflare Tunnel
 	// whose hostname (PublicURL) never changes; it needs a Cloudflare zone.
+	// "external" runs no cloudflared at all: something else (e.g. Tailscale
+	// Funnel) publishes PublicURL and forwards it to listenPort, and dl_conn
+	// only advertises it. Cf-Connecting-Ip is not trusted in this mode.
 	Mode string `mapstructure:"mode"`
 	// PublicURL is the fixed https origin a named tunnel is routed to (e.g.
-	// "https://dl.example.com"). Required for, and only valid with, "named".
+	// "https://dl.example.com"). Required for, and only valid with, "named"
+	// and "external".
 	PublicURL string `mapstructure:"publicURL"`
 	// TokenFile is the path to the named tunnel's connector token. It is
 	// handed to cloudflared as --token-file and never read or logged by
@@ -680,12 +684,21 @@ func atomicWrite(path string, data []byte) error {
 
 // Tunnel modes accepted in tunnel.mode.
 const (
-	TunnelModeQuick = "quick"
-	TunnelModeNamed = "named"
+	TunnelModeQuick    = "quick"
+	TunnelModeNamed    = "named"
+	TunnelModeExternal = "external"
 )
 
 // IsNamed reports whether the tunnel runs as a named Cloudflare Tunnel.
 func (t TunnelConfig) IsNamed() bool { return t.Mode == TunnelModeNamed }
+
+// IsExternal reports whether the public URL is served by something other than
+// cloudflared (dl_conn starts no tunnel process).
+func (t TunnelConfig) IsExternal() bool { return t.Mode == TunnelModeExternal }
+
+// BehindCloudflare reports whether every request reaches dl_conn through
+// Cloudflare's edge, the only case where Cf-Connecting-Ip can be trusted.
+func (t TunnelConfig) BehindCloudflare() bool { return !t.IsExternal() }
 
 // validate checks the mode-specific fields. The token file is deliberately not
 // required here: it may come from --tunnel-token-file instead, so the caller
@@ -694,14 +707,21 @@ func (t TunnelConfig) validate() error {
 	switch t.Mode {
 	case "", TunnelModeQuick:
 		if t.PublicURL != "" || t.TokenFile != "" {
-			return errors.New("tunnel.publicURL and tunnel.tokenFile are only valid with tunnel.mode: named")
+			return errors.New("tunnel.publicURL and tunnel.tokenFile are only valid with tunnel.mode: named or external")
 		}
 	case TunnelModeNamed:
 		if !isHTTPSOrigin(t.PublicURL) {
 			return fmt.Errorf("tunnel.publicURL must be an https origin with no path, e.g. https://dl.example.com: %q", t.PublicURL)
 		}
+	case TunnelModeExternal:
+		if !isHTTPSOrigin(t.PublicURL) {
+			return fmt.Errorf("tunnel.publicURL must be an https origin with no path, e.g. https://host.tailnet.ts.net: %q", t.PublicURL)
+		}
+		if t.TokenFile != "" {
+			return errors.New("tunnel.tokenFile is only valid with tunnel.mode: named")
+		}
 	default:
-		return fmt.Errorf("tunnel.mode must be %q or %q: %q", TunnelModeQuick, TunnelModeNamed, t.Mode)
+		return fmt.Errorf("tunnel.mode must be %q, %q or %q: %q", TunnelModeQuick, TunnelModeNamed, TunnelModeExternal, t.Mode)
 	}
 	return nil
 }

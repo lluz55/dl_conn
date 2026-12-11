@@ -451,6 +451,7 @@ func TestValidate_TunnelMode(t *testing.T) {
 		{Mode: "quick"},
 		{Mode: "named", PublicURL: "https://dl.example.com"},
 		{Mode: "named", PublicURL: "https://dl.example.com", TokenFile: "/run/credentials/t"},
+		{Mode: "external", PublicURL: "https://n100.tail1234.ts.net"},
 	} {
 		if err := base(ok).Validate(); err != nil {
 			t.Errorf("%+v: unexpected error %v", ok, err)
@@ -464,6 +465,9 @@ func TestValidate_TunnelMode(t *testing.T) {
 		{Mode: "named", PublicURL: "dl.example.com"},
 		{PublicURL: "https://dl.example.com"},
 		{Mode: "quick", TokenFile: "/run/credentials/t"},
+		{Mode: "external"},
+		{Mode: "external", PublicURL: "http://n100.tail1234.ts.net"},
+		{Mode: "external", PublicURL: "https://n100.tail1234.ts.net", TokenFile: "/t"},
 	} {
 		if err := base(bad).Validate(); err == nil || !strings.Contains(err.Error(), "tunnel.") {
 			t.Errorf("%+v: error = %v, want a tunnel.* error", bad, err)
@@ -480,5 +484,13 @@ func TestTunnelConfig_RequireTokenFile(t *testing.T) {
 	}
 	if err := (TunnelConfig{Mode: "named", TokenFile: "/t"}).RequireTokenFile(); err != nil {
 		t.Errorf("named with token file: %v", err)
+	}
+}
+
+func TestTunnelConfig_BehindCloudflare(t *testing.T) {
+	for mode, want := range map[string]bool{"": true, "quick": true, "named": true, "external": false} {
+		if got := (TunnelConfig{Mode: mode}).BehindCloudflare(); got != want {
+			t.Errorf("mode %q: BehindCloudflare = %v, want %v", mode, got, want)
+		}
 	}
 }

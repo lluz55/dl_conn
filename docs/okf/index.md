@@ -1,4 +1,4 @@
-| [named-tunnel.md](concepts/named-tunnel.md) | `architecture-decision` | Modo `tunnel.mode: named`: Cloudflare Tunnel gerenciado remotamente com hostname fixo, token via SOPS/`LoadCredential`, provisionamento pela API |
+; modo `external` (Tailscale Funnel, TLS terminando no host)| [named-tunnel.md](concepts/named-tunnel.md) | `architecture-decision` | Modo `tunnel.mode: named`: Cloudflare Tunnel gerenciado remotamente com hostname fixo, token via SOPS/`LoadCredential`, provisionamento pela API |
 ---
 type: index
 ---

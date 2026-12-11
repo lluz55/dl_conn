@@ -168,6 +168,9 @@ type Manager struct {
 	// WithNamedTunnel); both empty means a quick tunnel.
 	publicURL string
 	tokenFile string
+	// external: publicURL is served by something else (see WithExternalURL)
+	// and no cloudflared process is run.
+	external bool
 }
 
 // NewManager creates a tunnel manager that runs cloudflared to proxy
@@ -193,6 +196,18 @@ func (m *Manager) WithNamedTunnel(publicURL, tokenFile string) *Manager {
 	return m
 }
 
+// WithExternalURL makes the manager a stand-in for a front it does not run
+// (e.g. Tailscale Funnel forwarding publicURL to the listen port): Start spawns
+// nothing and publishes publicURL once, so the rest of the daemon (readiness
+// check, Nostr advertisement, diagnostics) works unchanged.
+func (m *Manager) WithExternalURL(publicURL string) *Manager {
+	m.mu.Lock()
+	m.publicURL = publicURL
+	m.external = true
+	m.mu.Unlock()
+	return m
+}
+
 // args returns cloudflared's command line. Callers hold m.mu.
 func (m *Manager) args() []string {
 	if m.publicURL != "" {
@@ -207,6 +222,15 @@ func (m *Manager) Start(ctx context.Context) error {
 	if m.running {
 		m.mu.Unlock()
 		return fmt.Errorf("tunnel already running")
+	}
+	if m.external {
+		m.running = true
+		m.starts++
+		m.startedAt = time.Now()
+		url := m.publicURL
+		m.mu.Unlock()
+		m.adoptURL(url)
+		return nil
 	}
 	cmd := exec.CommandContext(ctx, m.binary, m.args()...)
 	fixedURL := m.publicURL

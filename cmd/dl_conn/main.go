@@ -96,6 +96,16 @@ func run(cmd *cobra.Command, _ []string) error {
 		tm.WithNamedTunnel(cfg.Tunnel.PublicURL, cfg.Tunnel.TokenFile)
 		log.Printf("Named tunnel: serving %s (fixed hostname)", cfg.Tunnel.PublicURL)
 	}
+	if cfg.Tunnel.IsExternal() {
+		tm.WithExternalURL(cfg.Tunnel.PublicURL)
+		log.Printf("External front: advertising %s (no cloudflared; e.g. Tailscale Funnel -> :%d)", cfg.Tunnel.PublicURL, cfg.Tunnel.ListenPort)
+	}
+	// Cf-Connecting-Ip is only trustworthy when Cloudflare's edge is the one
+	// path in; behind any other front the client sets it.
+	auth.TrustCloudflareClientIP(cfg.Tunnel.BehindCloudflare())
+	if !cfg.Tunnel.BehindCloudflare() {
+		log.Println("Cf-Connecting-Ip ignored: client address comes from the connection only")
+	}
 	if err := tm.Start(ctx); err != nil {
 		return fmt.Errorf("starting tunnel: %w", err)
 	}

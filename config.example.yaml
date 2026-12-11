@@ -49,6 +49,13 @@ tunnel:
   # mode: named
   # publicURL: "https://dl.example.com"
   # tokenFile: "/run/secrets/dl-conn/cloudflare-tunnel-token"  # never commit
+  # "external": dl_conn runs no cloudflared; another front publishes
+  # publicURL and forwards it here, e.g. Tailscale Funnel:
+  #   tailscale funnel --bg --https=443 http://127.0.0.1:9099
+  # TLS then ends on this host (no intermediary reads the traffic), and
+  # Cf-Connecting-Ip is ignored because nothing strips it.
+  # mode: external
+  # publicURL: "https://n100.tailXXXX.ts.net"
 
 # Dynamic loopback proxy. Authenticated users can open HTTP services at
 # /local/<port>/. Targets are always 127.0.0.1; privileged ports (<1024),

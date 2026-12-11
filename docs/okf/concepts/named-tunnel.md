@@ -82,11 +82,44 @@ Passos (idempotentes):
    `proxied: true` (nunca sobrescrever um registro existente diferente).
 5. `GET /accounts/{acc}/cfd_tunnel/{id}/token` → arquivo `0600` → SOPS.
 
+## Frente externa: Tailscale Funnel (`tunnel.mode: external`)
+
+Com a Cloudflare (quick ou named) o TLS termina na borda dela, que lê todo o
+tráfego em claro — cookies, tokens, câmeras. O modo `external` não roda
+`cloudflared`: outra frente publica `publicURL` e encaminha para
+`listenPort`, e o daemon só anuncia a URL (Nostr, readiness, diagnóstico
+seguem iguais).
+
+Com o **Tailscale Funnel** (`tailscale funnel --bg --https=443
+http://127.0.0.1:9099`) o TLS termina no próprio host, no `tailscaled`; o
+relay do Funnel só repassa bytes cifrados ("cannot decrypt", docs da
+Tailscale). Trocas aceitas:
+
+- **Hostname** só `*.ts.net` (sem domínio próprio); `ts.net` está na PSL,
+  então cada nó é um *site* isolado, como no trycloudflare.
+- **Funnel é beta** e tem limite de banda não configurável; WebSocket não é
+  documentado — medir com as câmeras antes de depender disso.
+- **Sem borda protetora** (WAF, rate limit da Cloudflare): só o dl_conn.
+- **Metadados**: o relay vê IP, horário e volume; a Tailscale controla o DNS
+  de `ts.net` (um certificado emitido por ela apareceria nos logs de CT).
+- **`Cf-Connecting-Ip` deixa de ser confiável**: sem a Cloudflare na frente,
+  nada remove o header, e o cliente escolheria o próprio endereço (burlando
+  o rate limit de `/auth` e o vínculo sessão-IP). Em `external` o daemon o
+  ignora (`auth.TrustCloudflareClientIP(false)`); o endereço vem só da
+  conexão. Se o Funnel não repassar o IP real numa conexão HTTP, todos os
+  clientes aparecem como `127.0.0.1` — medir; a alternativa é o Funnel TCP
+  com PROXY protocol e o TLS terminando no dl_conn.
+
+No n100: `services.tailscale` com `--netfilter-mode=off` (o ruleset nftables
+do roteador é a única fonte de regras; `tailscale0` sem accept no input) e
+`--accept-dns=false` (o n100 é o resolvedor da rede).
+
 ## Onde está no código
 
 - `internal/config/config.go` — `TunnelConfig.Mode/PublicURL/TokenFile`,
   `validate`, `RequireTokenFile`.
-- `internal/tunnel/manager.go` — `WithNamedTunnel`, `args`, `adoptURL`.
+- `internal/tunnel/manager.go` — `WithNamedTunnel`, `WithExternalURL`, `args`, `adoptURL`.
 - `cmd/dl_conn/main.go` — `--tunnel-token-file`.
 - `nixos/module.nix` — `tunnelTokenFile`.
 - `internal/proxy/cache.go` — `forcePrivateCaching`.
+- `internal/auth/clientip.go` — `TrustCloudflareClientIP`.

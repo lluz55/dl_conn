@@ -18,6 +18,16 @@ type: log
   Riscos residuais (conta Cloudflare como raiz de confiança, subdomínios
   irmãos same-site) em [named-tunnel.md](concepts/named-tunnel.md).
 
+- **Frente externa: Tailscale Funnel (`tunnel.mode: external`).** Com a
+  Cloudflare o TLS termina na borda dela, que lê o tráfego em claro. No modo
+  `external` o daemon não roda `cloudflared` e só anuncia `publicURL`; com o
+  Funnel o TLS termina no próprio host. Achado de segurança: o daemon
+  confiava sempre em `Cf-Connecting-Ip`, seguro só atrás da Cloudflare (que o
+  sobrescreve); fora dela o cliente escolheria o próprio IP e burlaria o rate
+  limit de `/auth` e o vínculo sessão-IP — agora só é aceito nos modos
+  Cloudflare. A medir no teste real: IP do cliente via Funnel, WebSocket e
+  banda. Ver [named-tunnel.md](concepts/named-tunnel.md#frente-externa-tailscale-funnel-tunnelmode-external).
+
 ## 2026-12-09
 
 - **Serviços embutidos no launcher (`auth.embedOrigin`, opt-in).** Com a

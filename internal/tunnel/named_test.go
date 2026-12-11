@@ -66,3 +66,26 @@ func TestNamedTunnel_PublishesFixedURL(t *testing.T) {
 		t.Errorf("recorded %q, want one incarnation of the fixed URL", got)
 	}
 }
+
+// An external front runs no process: Start must not exec the binary at all
+// and must publish the fixed URL exactly once.
+func TestExternalURL_PublishesWithoutProcess(t *testing.T) {
+	m := NewManager("/nonexistent/cloudflared", 9099).WithExternalURL("https://n100.tail1234.ts.net")
+	if err := m.Start(context.Background()); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	select {
+	case got := <-m.URL():
+		if got != "https://n100.tail1234.ts.net" {
+			t.Fatalf("published %q", got)
+		}
+	default:
+		t.Fatal("URL not published")
+	}
+	if s := m.Status(); !s.Running || s.PID != 0 || s.URL != "https://n100.tail1234.ts.net" {
+		t.Errorf("status = %+v", s)
+	}
+	if err := m.Shutdown(context.Background()); err != nil {
+		t.Errorf("Shutdown: %v", err)
+	}
+}
