@@ -16,8 +16,9 @@
        frame-ancestors is absent because browsers ignore it in <meta>; the
        daemon sends it as a real header (see securityHeaders in main.go).
 
-       frame-src admits only tunnel origins (quick tunnels and the named
-       tunnel's fixed hostname, see docs/okf/concepts/named-tunnel.md): the in-page service view
+       frame-src admits only tunnel origins (quick tunnels, the named
+       tunnel's fixed hostname and Tailscale Funnel hosts, see
+       docs/okf/concepts/named-tunnel.md): the in-page service view
        (js/embed_view.js) frames the service, sandboxed, and a frame on
        another origin cannot reach this page's memory or storage. -->
   <meta http-equiv="Content-Security-Policy" content="
@@ -27,7 +28,7 @@
     img-src 'self' data: blob:;
     media-src 'self' blob:;
     connect-src 'self' https: wss:;
-    frame-src https://*.trycloudflare.com https://dl.devluz.com.br;
+    frame-src https://*.trycloudflare.com https://dl.devluz.com.br https://*.ts.net;
     font-src 'self';
     form-action 'self' https:;
     base-uri 'none';
