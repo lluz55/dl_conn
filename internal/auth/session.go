@@ -171,9 +171,14 @@ func sameClient(a, b string) bool {
 // to dl_conn directly (LAN access without going through the tunnel) could
 // set it themselves and impersonate any address. RemoteAddr is the only safe
 // fallback for that case.
+//
+// Behind a front that is not Cloudflare the header is client-controlled and is
+// ignored altogether (see TrustCloudflareClientIP).
 func ClientIP(r *http.Request) string {
-	if ip := r.Header.Get("Cf-Connecting-Ip"); ip != "" {
-		return ip
+	if trustCFConnectingIP.Load() {
+		if ip := r.Header.Get("Cf-Connecting-Ip"); ip != "" {
+			return ip
+		}
 	}
 	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
 		return host
