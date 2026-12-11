@@ -155,6 +155,7 @@ func (rt *Router) buildProxy(i int) {
 		req.Header.Del("Accept-Encoding")
 	}
 	proxy.ModifyResponse = func(resp *http.Response) error {
+		forcePrivateCaching(resp.Header)
 		if prefix != "" {
 			relocateRedirect(resp, prefix)
 		}

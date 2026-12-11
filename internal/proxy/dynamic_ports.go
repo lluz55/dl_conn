@@ -94,6 +94,7 @@ func (p *DynamicPortProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	proxy.ModifyResponse = func(resp *http.Response) error {
+		forcePrivateCaching(resp.Header)
 		relocateRedirect(resp, dynamicPortPrefix+strconv.Itoa(port))
 		return nil
 	}
