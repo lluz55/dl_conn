@@ -87,6 +87,18 @@ in
       example = "/run/secrets/nostr/dl-conn-key";
     };
 
+    tunnelTokenFile = mkOption {
+      type = types.nullOr (types.either types.path types.str);
+      default = null;
+      description = mdDoc ''
+        Path to the connector token of a named Cloudflare Tunnel (e.g. from
+        sops-nix). Loaded as a systemd credential, so it may stay root-owned
+        and mode 0400, and passed via `--tunnel-token-file`. Only used with
+        `tunnel.mode = "named"` and `tunnel.publicURL` in the configuration.
+      '';
+      example = "/run/secrets/dl-conn/cloudflare-tunnel-token";
+    };
+
     environmentFile = mkOption {
       type = types.nullOr (types.either types.path types.str);
       default = null;
@@ -129,6 +141,7 @@ in
           ${cfg.package}/bin/dl_conn \
             --config ${finalConfigFile} \
             ${lib.optionalString (cfg.secretFile != null) "--nsec-file ${toString cfg.secretFile}"} \
+            ${lib.optionalString (cfg.tunnelTokenFile != null) "--tunnel-token-file %d/cloudflare-tunnel-token"} \
             ${lib.optionalString (cfg.servicesDir != null) "--services-dir ${toString cfg.servicesDir}"} \
             ${lib.escapeShellArgs cfg.extraArgs}
         '';
@@ -145,6 +158,10 @@ in
           "DL_CONN_WEB_DIR=${cfg.package}/share/web"
         ];
         EnvironmentFile = lib.optional (cfg.environmentFile != null) cfg.environmentFile;
+        # DynamicUser cannot read a root-owned secret directly; systemd copies
+        # it into the per-unit credentials directory (%d) instead.
+        LoadCredential = lib.optional (cfg.tunnelTokenFile != null)
+          "cloudflare-tunnel-token:${toString cfg.tunnelTokenFile}";
 
         # Hardening
         DynamicUser = true;

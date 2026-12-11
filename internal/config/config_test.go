@@ -431,3 +431,54 @@ func TestValidate_EmbedOrigin(t *testing.T) {
 		}
 	}
 }
+
+func TestValidate_TunnelMode(t *testing.T) {
+	base := func(tc TunnelConfig) *Config {
+		tc.ListenPort = 9099
+		return &Config{
+			Nostr: NostrConfig{
+				Relays:          []string{"wss://relay.damus.io"},
+				AuthorizedNpubs: []string{"npub1x"},
+			},
+			Tunnel: tc,
+			Services: []ServiceConfig{
+				{ID: "hass", Name: "HA", Prefix: "/hass", Target: "http://10.0.66.1:8123"},
+			},
+		}
+	}
+	for _, ok := range []TunnelConfig{
+		{},
+		{Mode: "quick"},
+		{Mode: "named", PublicURL: "https://dl.example.com"},
+		{Mode: "named", PublicURL: "https://dl.example.com", TokenFile: "/run/credentials/t"},
+	} {
+		if err := base(ok).Validate(); err != nil {
+			t.Errorf("%+v: unexpected error %v", ok, err)
+		}
+	}
+	for _, bad := range []TunnelConfig{
+		{Mode: "fixed"},
+		{Mode: "named"},
+		{Mode: "named", PublicURL: "http://dl.example.com"},
+		{Mode: "named", PublicURL: "https://dl.example.com/"},
+		{Mode: "named", PublicURL: "dl.example.com"},
+		{PublicURL: "https://dl.example.com"},
+		{Mode: "quick", TokenFile: "/run/credentials/t"},
+	} {
+		if err := base(bad).Validate(); err == nil || !strings.Contains(err.Error(), "tunnel.") {
+			t.Errorf("%+v: error = %v, want a tunnel.* error", bad, err)
+		}
+	}
+}
+
+func TestTunnelConfig_RequireTokenFile(t *testing.T) {
+	if err := (TunnelConfig{}).RequireTokenFile(); err != nil {
+		t.Errorf("quick: %v", err)
+	}
+	if err := (TunnelConfig{Mode: "named", TokenFile: " "}).RequireTokenFile(); err == nil {
+		t.Error("named without token file: want error")
+	}
+	if err := (TunnelConfig{Mode: "named", TokenFile: "/t"}).RequireTokenFile(); err != nil {
+		t.Errorf("named with token file: %v", err)
+	}
+}

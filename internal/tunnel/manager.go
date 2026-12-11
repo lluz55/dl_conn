@@ -163,6 +163,11 @@ type Manager struct {
 	startedAt   time.Time
 	lastExitErr string
 	recorder    Recorder
+
+	// publicURL and tokenFile are set for a named tunnel (see
+	// WithNamedTunnel); both empty means a quick tunnel.
+	publicURL string
+	tokenFile string
 }
 
 // NewManager creates a tunnel manager that runs cloudflared to proxy
@@ -175,6 +180,27 @@ func NewManager(binary string, port int) *Manager {
 	}
 }
 
+// WithNamedTunnel switches the manager to a named Cloudflare Tunnel: cloudflared
+// runs the remotely managed connector identified by the token in tokenFile, and
+// publicURL is published as the tunnel URL instead of a parsed quick-tunnel
+// hostname. The tunnel's ingress (publicURL -> http://127.0.0.1:<port>) lives
+// in the Cloudflare account, not here.
+func (m *Manager) WithNamedTunnel(publicURL, tokenFile string) *Manager {
+	m.mu.Lock()
+	m.publicURL = publicURL
+	m.tokenFile = tokenFile
+	m.mu.Unlock()
+	return m
+}
+
+// args returns cloudflared's command line. Callers hold m.mu.
+func (m *Manager) args() []string {
+	if m.publicURL != "" {
+		return []string{"tunnel", "--no-autoupdate", "run", "--token-file", m.tokenFile}
+	}
+	return []string{"tunnel", "--url", fmt.Sprintf("http://127.0.0.1:%d", m.port), "--no-autoupdate"}
+}
+
 // Start launches the cloudflared subprocess and begins streaming output.
 func (m *Manager) Start(ctx context.Context) error {
 	m.mu.Lock()
@@ -182,8 +208,8 @@ func (m *Manager) Start(ctx context.Context) error {
 		m.mu.Unlock()
 		return fmt.Errorf("tunnel already running")
 	}
-	target := fmt.Sprintf("http://127.0.0.1:%d", m.port)
-	cmd := exec.CommandContext(ctx, m.binary, "tunnel", "--url", target, "--no-autoupdate")
+	cmd := exec.CommandContext(ctx, m.binary, m.args()...)
+	fixedURL := m.publicURL
 	m.cmd = cmd
 	m.running = true
 	m.mu.Unlock()
@@ -216,6 +242,12 @@ func (m *Manager) Start(ctx context.Context) error {
 	m.startedAt = time.Now()
 	m.mu.Unlock()
 
+	if fixedURL != "" {
+		// The hostname is fixed and not printed by cloudflared, so publish
+		// it as soon as the connector runs. A restart republishes the same
+		// URL, which consumers already treat as "no rotation".
+		m.adoptURL(fixedURL)
+	}
 	go m.scanOutput(ctx, stdout)
 	go m.scanOutput(ctx, stderr)
 	go m.healthCheck(ctx)
@@ -233,29 +265,41 @@ func (m *Manager) scanOutput(ctx context.Context, r io.Reader) {
 	scanner := bufio.NewScanner(r)
 	for scanner.Scan() {
 		line := scanner.Text()
-		match := extractTunnelURL(line)
-		if match == "" {
-			continue
-		}
 		m.mu.Lock()
-		previous := m.latestURL
-		m.latestURL = match
-		m.procURL = match
+		named := m.publicURL != ""
 		m.mu.Unlock()
-		if match == previous {
+		if named {
+			// Drain only: a named tunnel never prints its hostname, and a
+			// trycloudflare URL in its log must not override the fixed one.
 			continue
 		}
-		if previous != "" {
-			log.Printf("tunnel: cloudflared now serving %s (was %s)", match, previous)
+		if match := extractTunnelURL(line); match != "" {
+			m.adoptURL(match)
 		}
-		// Recorded before the URL is published, and only for a genuinely new
-		// hostname (the `match == previous` case already returned above): a
-		// repeated line on the same URL is not a rotation, and writing a row
-		// for it would make a tunnel that never moved look like it restarted
-		// as often as cloudflared reprinted its banner.
-		m.recordIncarnation(match)
-		m.publishURL(match)
 	}
+}
+
+// adoptURL makes url the tunnel's current hostname and publishes it, unless it
+// is the one already being served.
+func (m *Manager) adoptURL(match string) {
+	m.mu.Lock()
+	previous := m.latestURL
+	m.latestURL = match
+	m.procURL = match
+	m.mu.Unlock()
+	if match == previous {
+		return
+	}
+	if previous != "" {
+		log.Printf("tunnel: cloudflared now serving %s (was %s)", match, previous)
+	}
+	// Recorded before the URL is published, and only for a genuinely new
+	// hostname (the `match == previous` case already returned above): a
+	// repeated line on the same URL is not a rotation, and writing a row
+	// for it would make a tunnel that never moved look like it restarted
+	// as often as cloudflared reprinted its banner.
+	m.recordIncarnation(match)
+	m.publishURL(match)
 }
 
 // Recorder persists one tunnel lifetime, opened at the moment a new hostname

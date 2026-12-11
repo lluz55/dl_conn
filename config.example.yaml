@@ -41,6 +41,15 @@ tunnel:
   # Idle timeout before stopping ephemeral tunnel if no activity occurs.
   inactivityTimeout: "10m"
 
+  # "quick" (default): ephemeral *.trycloudflare.com hostname, new on every
+  # restart, no Cloudflare account needed.
+  # "named": a remotely managed Cloudflare Tunnel on your own zone, with a
+  # fixed hostname. Its ingress (publicURL -> http://127.0.0.1:<listenPort>)
+  # is configured in the Cloudflare account; see docs/runbook.md.
+  # mode: named
+  # publicURL: "https://dl.example.com"
+  # tokenFile: "/run/secrets/dl-conn/cloudflare-tunnel-token"  # never commit
+
 # Dynamic loopback proxy. Authenticated users can open HTTP services at
 # /local/<port>/. Targets are always 127.0.0.1; privileged ports (<1024),
 # tunnel.listenPort, and the local diagnostics port are always blocked.

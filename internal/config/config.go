@@ -31,6 +31,19 @@ type TunnelConfig struct {
 	CloudflaredPath   string        `mapstructure:"cloudflaredPath"`
 	AutoStart         bool          `mapstructure:"autoStart"`
 	InactivityTimeout time.Duration `mapstructure:"inactivityTimeout"`
+
+	// Mode selects how cloudflared is run. "quick" (the default) asks for an
+	// ephemeral *.trycloudflare.com hostname that changes on every restart.
+	// "named" runs a pre-provisioned, remotely managed Cloudflare Tunnel
+	// whose hostname (PublicURL) never changes; it needs a Cloudflare zone.
+	Mode string `mapstructure:"mode"`
+	// PublicURL is the fixed https origin a named tunnel is routed to (e.g.
+	// "https://dl.example.com"). Required for, and only valid with, "named".
+	PublicURL string `mapstructure:"publicURL"`
+	// TokenFile is the path to the named tunnel's connector token. It is
+	// handed to cloudflared as --token-file and never read or logged by
+	// dl_conn itself. --tunnel-token-file overrides it.
+	TokenFile string `mapstructure:"tokenFile"`
 }
 
 // ServiceConfig describes a single proxied service.
@@ -304,6 +317,7 @@ func LoadWithServicesDir(configPath, servicesDirOverride string) (*Config, error
 	v.SetDefault("tunnel.cloudflaredPath", "cloudflared")
 	v.SetDefault("tunnel.autoStart", true)
 	v.SetDefault("tunnel.inactivityTimeout", "10m")
+	v.SetDefault("tunnel.mode", TunnelModeQuick)
 	v.SetDefault("dynamicPorts.deniedPorts", []int{22})
 	v.SetDefault("auth.tokenTTL", "120s")
 	v.SetDefault("auth.sessionTTL", "4h")
@@ -383,6 +397,9 @@ func parseDurations(cfg *Config) error {
 func (c *Config) Validate() error {
 	if c.Tunnel.ListenPort < 1 || c.Tunnel.ListenPort > 65535 {
 		return errors.New("tunnel.listenPort must be between 1 and 65535")
+	}
+	if err := c.Tunnel.validate(); err != nil {
+		return err
 	}
 
 	for _, port := range c.DynamicPorts.DeniedPorts {
@@ -657,6 +674,43 @@ func atomicWrite(path string, data []byte) error {
 	if err := os.Rename(tmpPath, path); err != nil {
 		os.Remove(tmpPath)
 		return fmt.Errorf("renaming temp file: %w", err)
+	}
+	return nil
+}
+
+// Tunnel modes accepted in tunnel.mode.
+const (
+	TunnelModeQuick = "quick"
+	TunnelModeNamed = "named"
+)
+
+// IsNamed reports whether the tunnel runs as a named Cloudflare Tunnel.
+func (t TunnelConfig) IsNamed() bool { return t.Mode == TunnelModeNamed }
+
+// validate checks the mode-specific fields. The token file is deliberately not
+// required here: it may come from --tunnel-token-file instead, so the caller
+// checks it once flags are merged (see RequireTokenFile).
+func (t TunnelConfig) validate() error {
+	switch t.Mode {
+	case "", TunnelModeQuick:
+		if t.PublicURL != "" || t.TokenFile != "" {
+			return errors.New("tunnel.publicURL and tunnel.tokenFile are only valid with tunnel.mode: named")
+		}
+	case TunnelModeNamed:
+		if !isHTTPSOrigin(t.PublicURL) {
+			return fmt.Errorf("tunnel.publicURL must be an https origin with no path, e.g. https://dl.example.com: %q", t.PublicURL)
+		}
+	default:
+		return fmt.Errorf("tunnel.mode must be %q or %q: %q", TunnelModeQuick, TunnelModeNamed, t.Mode)
+	}
+	return nil
+}
+
+// RequireTokenFile fails when a named tunnel has no connector token to run
+// with. Call it after command-line overrides have been applied.
+func (t TunnelConfig) RequireTokenFile() error {
+	if t.IsNamed() && strings.TrimSpace(t.TokenFile) == "" {
+		return errors.New("tunnel.mode named needs a connector token: set tunnel.tokenFile or pass --tunnel-token-file")
 	}
 	return nil
 }

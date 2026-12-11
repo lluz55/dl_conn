@@ -44,6 +44,7 @@ Copie `config.example.yaml` para `config.yaml` e ajuste:
 - `nostr.relays` — relays de sinalização
 - `nostr.authorizedNpubs` — *pubkeys* autorizadas a receber o túnel
 - `tunnel.listenPort` — porta do proxy local
+- `tunnel.mode` / `tunnel.publicURL` / `tunnel.tokenFile` — `quick` (padrão, hostname `trycloudflare.com` efêmero) ou `named` (Cloudflare Tunnel com hostname fixo na sua zona; o token do conector **nunca versionar**). Ver [named-tunnel.md](docs/okf/concepts/named-tunnel.md)
 - `auth.tokenTTL` / `auth.sessionTTL` — expiração de tokens e sessões
 - `auth.rateLimitPerSec` / `auth.rateLimitBurst` — teto de requisições a `/auth` por endereço de cliente (padrões 10/s e 20)
 - `auth.logIPs` — `false` grava `[redacted]` em vez do endereço anonimizado (padrão: anonimizado)

@@ -4,6 +4,20 @@ type: log
 
 # Log de curadoria do conhecimento
 
+## 2026-12-11
+
+- **Túnel nomeado com hostname fixo (`tunnel.mode: named`, opt-in).** Além do
+  quick tunnel efêmero, o daemon roda um Cloudflare Tunnel gerenciado
+  remotamente (`cloudflared tunnel run --token-file`) e anuncia
+  `tunnel.publicURL` sem parsear log nem esperar propagação de DNS; restart não
+  rotaciona a URL. Token do conector via SOPS/`LoadCredential`
+  (`services.dl-conn.tunnelTokenFile`), nunca lido pelo daemon. Provisionamento
+  pela API validado contra a conta real. Achado medido no teste: a zona própria
+  cacheia por extensão ignorando cookies (`cf-cache-status: HIT`), o que
+  exporia respostas autenticadas — todo response proxied agora sai `private`.
+  Riscos residuais (conta Cloudflare como raiz de confiança, subdomínios
+  irmãos same-site) em [named-tunnel.md](concepts/named-tunnel.md).
+
 ## 2026-12-09
 
 - **Serviços embutidos no launcher (`auth.embedOrigin`, opt-in).** Com a

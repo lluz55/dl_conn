@@ -41,6 +41,9 @@ var (
 	servicesDirFlag string
 	nsecOverride    string
 	nsecFile        string
+	// tunnelTokenFile overrides tunnel.tokenFile, so the NixOS module can
+	// point at a systemd credential (%d/...) the YAML cannot name.
+	tunnelTokenFile string
 	// devMockAuth gates the local UI harness (web/dev.html + web/dev/*), which
 	// fakes a session and a Nostr host so the UI can be worked on without a
 	// real login. Default false, and the routes are explicitly 404'd when it
@@ -58,6 +61,7 @@ func init() {
 	rootCmd.PersistentFlags().StringVar(&servicesDirFlag, "services-dir", "", "path to drop-in services directory (default: <configDir>/services.d)")
 	rootCmd.PersistentFlags().StringVar(&nsecOverride, "nsec", "", "override Nostr nsec")
 	rootCmd.PersistentFlags().StringVar(&nsecFile, "nsec-file", "", "path to Nostr nsec secret file")
+	rootCmd.PersistentFlags().StringVar(&tunnelTokenFile, "tunnel-token-file", "", "path to the named Cloudflare Tunnel token (overrides tunnel.tokenFile)")
 	rootCmd.PersistentFlags().BoolVar(&devMockAuth, "dev-mock-auth", false,
 		"serve the local UI harness at /dev.html (fakes login; never enable in production)")
 }
@@ -75,6 +79,23 @@ func run(cmd *cobra.Command, _ []string) error {
 
 	// Phase 2: tunnel manager
 	tm := tunnel.NewManager(cfg.Tunnel.CloudflaredPath, cfg.Tunnel.ListenPort)
+	if tunnelTokenFile != "" {
+		cfg.Tunnel.TokenFile = tunnelTokenFile
+	}
+	if err := cfg.Tunnel.RequireTokenFile(); err != nil {
+		return err
+	}
+	if cfg.Tunnel.IsNamed() {
+		// Only checks that the file is there and readable; the token itself
+		// is read by cloudflared and never enters this process.
+		f, err := os.Open(cfg.Tunnel.TokenFile)
+		if err != nil {
+			return fmt.Errorf("tunnel token file: %w", err)
+		}
+		_ = f.Close()
+		tm.WithNamedTunnel(cfg.Tunnel.PublicURL, cfg.Tunnel.TokenFile)
+		log.Printf("Named tunnel: serving %s (fixed hostname)", cfg.Tunnel.PublicURL)
+	}
 	if err := tm.Start(ctx); err != nil {
 		return fmt.Errorf("starting tunnel: %w", err)
 	}
