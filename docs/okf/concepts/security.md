@@ -149,7 +149,7 @@ Falhas de leitura, validação, resgate ou cookie fecham o acesso (`502`/`503`).
 
 ## Hardening de borda
 
-Oito controles na fronteira do daemon, todos configuráveis e todos com teste.
+Doze controles na fronteira do daemon, todos configuráveis e todos com teste.
 Nenhum deles altera o protocolo Nostr.
 
 1. **`Authorization` nunca chega ao backend por padrão**
@@ -182,14 +182,29 @@ Nenhum deles altera o protocolo Nostr.
    sessão, o cookie de serviço e o cookie de bootstrap do `dsh` — a mesma
    decisão de confiança, aplicada em conjunto.
 
-5. **Rate limit em `/auth`** por endereço de cliente
+5. **Rate limit em `/auth` — só de falhas** por endereço de cliente
    (`Cf-Connecting-Ip`, com `RemoteAddr` como fallback — nunca
    `X-Forwarded-For`, que qualquer um que alcance o daemon em LAN poderia
-   forjar). Padrão: 10 req/s, burst de 20 (`auth.rateLimitPerSec`,
-   `auth.rateLimitBurst`). Resgate de token consome um token **e** cria uma
-   sessão; sem teto, o endpoint é um oráculo de adivinhação que qualquer um
-   alcançando o túnel pode martelar. `429` com `Retry-After: 1`; buckets
-   inativos são reciclados a cada 5 min (`internal/auth/ratelimit.go`).
+   forjar) **e** um bucket global 10× maior. Padrão: 10 req/s, burst de 20
+   (`auth.rateLimitPerSec`, `auth.rateLimitBurst`). `429` com
+   `Retry-After: 1`; buckets inativos são reciclados a cada 5 min
+   (`internal/auth/failure_throttle.go`, `internal/auth/ratelimit.go`).
+
+   **Por que só falhas (2026-12-11).** Atrás do Tailscale Funnel todo cliente
+   chega como `127.0.0.1` (medido: `remote=127.0.0.1` no journal), então o
+   bucket "por cliente" virou um bucket único: um estranho postando tokens
+   lixo a 10 req/s fazia o token legítimo do dono, emitido pelo Nostr, levar
+   `429` — um lockout sem credencial alguma. Adivinhar um token de 256 bits
+   não é ameaça que um rate limit precise conter; o que um anônimo força é
+   trabalho e volume de log. Por isso o token é consultado primeiro e **só a
+   falha é cobrada**: um token válido nunca encontra o limitador, sem depender
+   de header forjável. O log de throttling é amostrado (1 linha/s, com a
+   contagem suprimida) para o journal não virar o recurso esgotado.
+   Alternativa não adotada: confiar no `X-Forwarded-For` que o `tailscaled`
+   regrava (o `ReverseProxy` dele com `Rewrite` descarta o do cliente) quando
+   `RemoteAddr` é loopback — devolveria um bucket por cliente e o vínculo
+   sessão-IP, mas exige medir no Funnel real e confiar em todo processo local
+   que fale com `127.0.0.1:9099`.
 
 6. **Telemetria com cache de 1 s e rate limit por sessão**
    (`internal/telemetry/handler.go`). Vários dashboards consultando no mesmo
@@ -216,6 +231,58 @@ Nenhum deles altera o protocolo Nostr.
    costuma ser exportado para Loki/Datadog/Sentry. `auth.logIPs: false` grava
    `[redacted]`. Vale para auth, proxy, portas dinâmicas e telemetria, pela
    mesma função.
+
+9. **Credenciais do `dl_conn` nunca chegam ao backend**
+   (`internal/proxy/credentials.go`). O proxy de serviços configurados
+   repassava `dl_conn_session` e `dl_conn_embed` a todo backend — o mesmo
+   segredo que o item 1 já impedia de vazar via `Authorization`. Um backend
+   (ou um dispositivo de LAN comprometido, como HA ou Zigbee2MQTT) podia
+   reusar a sessão pelo Funnel, onde o vínculo de IP não distingue ninguém.
+   Agora o proxy remove os cookies `dl_conn_*` (sessão, embed, serviço,
+   marcador de lançamento), `X-Dl-Conn-Token`, `X-Dl-Conn-StepUp` e os
+   headers de identidade `Tailscale-User-*`/`Tailscale-App-Capabilities` (o
+   listener também é alcançável sem passar pelo `tailscaled`), tanto em
+   serviços quanto em `/local/<porta>/`.
+
+10. **Cookie de sessão só vale same-origin ou em navegação segura**
+    (`internal/auth/fetch_site.go`). `SameSite=Lax` não barra origens
+    *same-site*: o PSL lista `ts.net`, não `*.ts.net`, então todo nó do
+    tailnet (`<nó>.tailXXXX.ts.net`, com `tailscale serve`/Funnel) é o mesmo
+    *site* que o `dl_conn`; no túnel nomeado, todo subdomínio irmão da zona.
+    Uma página ali podia mandar POST a um serviço, ler a telemetria pelo CORS
+    refletido ou abrir WebSocket de terminal (Zellij, dsh — cujo `Origin` o
+    proxy remove com `originHost`) com a sessão do usuário. O cookie agora só
+    conta com `Sec-Fetch-Site: same-origin`/`none`, em navegação GET/HEAD de
+    qualquer origem (o clique no card do launcher) ou, sem fetch metadata
+    (browsers antigos, apps nativos, handshake WebSocket do Chromium), quando
+    o `Origin` está ausente ou é igual ao `Host`. `Authorization: Bearer` não é
+    ambiente e não é afetado.
+
+11. **Sem listagem de diretório** no servidor de arquivos da SPA
+    (`cmd/dl_conn/static.go`): `/js/`, `/tests/`, `/vendor/` respondiam a
+    árvore inteira a qualquer um. Diretório só é servido pelo `index.html`.
+
+12. **`tunnel.listenAddress`** (padrão vazio = todas as interfaces, como
+    antes). Toda frente suportada fala com `127.0.0.1`; `"127.0.0.1"` tira o
+    daemon da LAN, onde ele respondia em HTTP puro a qualquer VLAN com
+    accept no input (no n100, inclusive a de câmeras).
+
+13. **Backend não escreve cookie do daemon.** O `ModifyResponse` dos serviços e
+    do `/local/` descarta `Set-Cookie` com nome de cookie do dl_conn
+    (`dl_conn_session`, `dl_conn_embed`, `dl_conn_svc`, `dl_conn_launch_*`):
+    como todo serviço vive na origem do túnel, um backend podia fixar a sessão
+    do navegador (`Path=/`) ou deslogar o usuário.
+14. **Log de acesso segue `auth.logIPs`.** A linha `GET /… remote=` passa pelo
+    mesmo `IPForLog` das decisões de auth, em vez de gravar o `RemoteAddr` cru.
+
+**Pendentes (recomendados, não implementados):** prefixo `__Host-` no cookie
+de sessão (impede *cookie tossing* com `Domain=tailXXXX.ts.net` por um nó
+irmão; renomear derruba todas as sessões uma vez); a SPA servida pela própria
+origem do túnel compartilha origem com todo serviço proxied, então um XSS em
+qualquer backend lê o cofre do `localStorage` (PIN curto + PBKDF2 cai por
+força bruta offline) e pode alcançar a SPA aberta via `window.open` — usar a
+SPA do GitHub Pages para guardar a chave; e restringir `/local/<porta>/` por
+allowlist agora que o daemon está na internet.
 
 ## Serviços embutidos no launcher (`auth.embedOrigin`)
 
@@ -373,7 +440,11 @@ segurar a chave depois do uso", não "a chave não pode ser lida de
 - `internal/auth/ratelimit.go`, `internal/auth/logip.go`,
   `internal/auth/stepup.go`, `internal/auth/handler.go`,
   `internal/auth/login_redirect.go`, `internal/auth/session.go`,
-  `internal/auth/embed.go` (cookie e regras do modo embutido)
+  `internal/auth/embed.go` (cookie e regras do modo embutido),
+  `internal/auth/failure_throttle.go` (limite só de falhas em `/auth`),
+  `internal/auth/fetch_site.go` (cookie de sessão vs. `Sec-Fetch-Site`)
+- `internal/proxy/credentials.go` (remoção das credenciais do daemon antes do
+  backend), `cmd/dl_conn/static.go` (sem listagem de diretório)
 - `internal/proxy/router.go` (remoção de `Authorization`), `internal/proxy/dynamic_ports.go`,
   `internal/proxy/embed.go` (`frame-ancestors`, injeção do bridge)
 - `web/js/embed_view.js`, `web/js/frame_bridge.js` (modo embutido no launcher)

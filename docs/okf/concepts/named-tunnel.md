@@ -39,8 +39,10 @@ remotamente** numa zona própria, com hostname fixo (ex.: `dl.example.com`).
   cada túnel era um site; numa zona própria, `outro.example.com` é *same-site*
   com `dl.example.com`, então `SameSite=Lax` não barra requisições vindas dele
   e ele pode semear cookies com `Domain=example.com`. Só hospede na mesma zona
-  o que for confiável (pendente: barrar `Sec-Fetch-Site: same-site` não
-  autorizado e prefixo `__Host-` no cookie de sessão).
+  o que for confiável. Requisições `same-site` que não sejam navegação GET já
+  não autenticam com o cookie de sessão (item 10 de
+  [security.md](security.md#hardening-de-borda)); pendente: prefixo `__Host-`
+  no cookie de sessão contra *cookie tossing*.
 - **Recursos da zona:** Rocket Loader, Email Obfuscation e Auto Minify
   reescrevem HTML; mantenha-os desligados para o hostname.
 - **Embutir no launcher:** com o SPA servido de um subdomínio da **mesma
@@ -95,8 +97,18 @@ http://127.0.0.1:9099`) o TLS termina no próprio host, no `tailscaled`; o
 relay do Funnel só repassa bytes cifrados ("cannot decrypt", docs da
 Tailscale). Trocas aceitas:
 
-- **Hostname** só `*.ts.net` (sem domínio próprio); `ts.net` está na PSL,
-  então cada nó é um *site* isolado, como no trycloudflare.
+- **Hostname** só `*.ts.net` (sem domínio próprio). O PSL lista `ts.net`
+  (e `*.c.ts.net`), **não** `*.ts.net`: o *site* é o tailnet inteiro
+  (`tailXXXX.ts.net`), não o nó. Todo outro nó do mesmo tailnet que sirva algo
+  (`tailscale serve`/Funnel) é *same-site* com o `dl_conn` — `SameSite=Lax`
+  não o barra e ele pode semear cookies com `Domain=tailXXXX.ts.net`. O nó
+  próprio isola só a *origem* (CORS, `localStorage`, cookies host-only); o
+  daemon barra o resto no servidor (item 10 de
+  [security.md](security.md#hardening-de-borda)).
+- **IP do cliente:** medido em 2026-12-11, toda requisição pelo Funnel chega
+  como `127.0.0.1`. Por isso o rate limit de `/auth` cobra só falhas (item 5
+  de [security.md](security.md#hardening-de-borda)) e o vínculo sessão-IP não
+  distingue clientes neste modo.
 - **Funnel é beta** e tem limite de banda não configurável; WebSocket não é
   documentado — medir com as câmeras antes de depender disso.
 - **Sem borda protetora** (WAF, rate limit da Cloudflare): só o dl_conn.

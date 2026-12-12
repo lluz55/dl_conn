@@ -6,6 +6,19 @@ type: log
 
 ## 2026-12-11
 
+- **Revisão de segurança da superfície exposta pelo Funnel.** Medido: todo
+  cliente chega como `127.0.0.1` e o listener `:9099` também responde na LAN.
+  Mudanças: o rate limit de `/auth` cobra só falhas (token válido nunca leva
+  `429`; antes, um anônimo trancava o dono), com bucket global e log
+  amostrado; o proxy deixou de repassar `dl_conn_session`/`dl_conn_embed` e
+  demais credenciais do daemon aos backends; o cookie de sessão não autentica
+  requisições `same-site` que não sejam navegação GET (o PSL lista `ts.net`,
+  então todo nó do tailnet é o mesmo *site*); sem listagem de diretório na
+  SPA; nova opção `tunnel.listenAddress`; `Set-Cookie` de backend com nome de
+  cookie do daemon é descartado; o log de acesso segue `auth.logIPs`. Ver itens 5 e 9–14 de
+  [security.md](concepts/security.md#hardening-de-borda) e a correção sobre o
+  PSL em [named-tunnel.md](concepts/named-tunnel.md#frente-externa-tailscale-funnel-tunnelmode-external).
+
 - **Túnel nomeado com hostname fixo (`tunnel.mode: named`, opt-in).** Além do
   quick tunnel efêmero, o daemon roda um Cloudflare Tunnel gerenciado
   remotamente (`cloudflared tunnel run --token-file`) e anuncia
