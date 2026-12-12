@@ -1833,3 +1833,15 @@ não uma palavra. O ticker de 1 s agora só atualiza o tooltip ("ligado há
 3 d 17 h · leitura há 4s"): dois significados disputando o mesmo slot piscam.
 
 Registrado em [concepts/host-telemetry.md](concepts/host-telemetry.md).
+
+## 2026-12-12 — Publicação de APKs em `/api/apps` (opt-in)
+
+Novo pacote `internal/apps`: o `dl-conn-mcp` envia builds Android com
+`PUT /api/apps/<app>/<versão>` usando um token obtido via Nostr (Bearer) ou a
+sessão do SPA; `GET /api/apps` lista e `GET /api/apps/<app>/<versão>.apk`
+baixa. Desligado por padrão (`apps.enabled`). Decisões de segurança: app id e
+versão restritos a `[A-Za-z0-9][A-Za-z0-9._-]{0,127}` sem `..` (não escapam do
+diretório), upload limitado por `apps.maxSizeMB` (413), gravação atômica via
+arquivo temporário + rename, e o payload precisa começar com a assinatura zip
+`PK\x03\x04`. No NixOS `apps.dir` deve ser absoluto e gravável
+(`/var/lib/dl-conn/apps`), pois o config fica no store somente-leitura.
