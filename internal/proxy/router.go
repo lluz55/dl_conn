@@ -103,6 +103,7 @@ func (rt *Router) buildProxy(i int) {
 			}
 			req.AddCookie(cookie)
 		}
+		stripDaemonCredentials(req)
 		// X-Forwarded-For is deliberately not set here: ReverseProxy
 		// appends the client IP itself after the Director runs, and doing
 		// it here too produced "127.0.0.1:50586, 127.0.0.1" — RemoteAddr
@@ -156,6 +157,7 @@ func (rt *Router) buildProxy(i int) {
 	}
 	proxy.ModifyResponse = func(resp *http.Response) error {
 		forcePrivateCaching(resp.Header)
+		stripDaemonSetCookies(resp.Header)
 		if prefix != "" {
 			relocateRedirect(resp, prefix)
 		}

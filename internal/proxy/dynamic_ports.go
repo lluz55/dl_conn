@@ -85,16 +85,16 @@ func (p *DynamicPortProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		cookies := req.Out.Cookies()
 		req.Out.Header.Del("Cookie")
 		for _, cookie := range cookies {
-			if cookie.Name == "dl_conn_session" || cookie.Name == serviceCookieName ||
-				strings.HasPrefix(cookie.Name, "dsh-auth-") ||
-				strings.HasPrefix(cookie.Name, "dl_conn_launch_") {
+			if isDaemonCookie(cookie.Name) || strings.HasPrefix(cookie.Name, "dsh-auth-") {
 				continue
 			}
 			req.Out.AddCookie(cookie)
 		}
+		stripDaemonCredentials(req.Out)
 	}
 	proxy.ModifyResponse = func(resp *http.Response) error {
 		forcePrivateCaching(resp.Header)
+		stripDaemonSetCookies(resp.Header)
 		relocateRedirect(resp, dynamicPortPrefix+strconv.Itoa(port))
 		return nil
 	}
