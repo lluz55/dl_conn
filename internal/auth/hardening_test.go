@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -52,65 +53,110 @@ func TestSessionCookiePartitioned(t *testing.T) {
 	}
 }
 
-// TestAuthRateLimit fires far more redemptions than the configured ceiling in
-// a fraction of a second and expects at least one refusal: without a limiter,
-// /auth is a token-guessing oracle that anyone who can reach the tunnel can
-// hammer.
+// redeemFrom fires one GET /auth from ip (as Cf-Connecting-Ip) with token and
+// returns the status. The request is not a navigation, so a failure is the
+// machine-readable 401 and a throttled failure is 429.
+func redeemFrom(ah *AuthHandler, ip, token string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest("GET", "/auth?token="+url.QueryEscape(token), nil)
+	req.Header.Set("Cf-Connecting-Ip", ip)
+	w := httptest.NewRecorder()
+	ah.HandleAuth(w, req)
+	return w
+}
+
+// TestAuthRateLimit fires far more failed redemptions than the configured
+// ceiling and expects them to be throttled with the 429 contract.
 func TestAuthRateLimit(t *testing.T) {
 	tm := NewTokenManager(120 * time.Second)
 	sm := NewSessionManager(4 * time.Hour)
-	// 1/s sustained with a burst of 2: far below the flood below, far above
-	// any real login.
+	// 1/s sustained with a burst of 2: far below the flood below.
 	ah := NewAuthHandlerWithRateLimit(tm, sm, 1, 2)
 
 	throttled := 0
 	for i := 0; i < 30; i++ {
-		token, _, _ := tm.Issue()
-		req := httptest.NewRequest("GET", "/auth?token="+url.QueryEscape(token), nil)
-		req.Header.Set("Cf-Connecting-Ip", "203.0.113.7")
-		w := httptest.NewRecorder()
-		ah.HandleAuth(w, req)
-
+		w := redeemFrom(ah, "203.0.113.7", "bogus-token-guess")
 		switch w.Code {
 		case http.StatusTooManyRequests:
 			throttled++
 			if got := w.Header().Get("Retry-After"); got != "1" {
 				t.Errorf("Retry-After = %q, want 1", got)
 			}
-		case http.StatusFound:
+		case http.StatusUnauthorized:
 		default:
 			t.Fatalf("unexpected status %d", w.Code)
 		}
 	}
-
 	if throttled == 0 {
-		t.Fatal("no request was throttled; the rate limit is not being applied")
+		t.Fatal("no failure was throttled; the rate limit is not being applied")
 	}
 }
 
-// TestAuthRateLimit_PerClientAddress makes sure the bucket is per address:
-// cloudflared connects over loopback, so keying on RemoteAddr alone would put
-// every caller in the world behind one shared limit.
+// TestAuthRateLimit_ValidTokenNeverThrottled is the lockout case behind
+// Tailscale Funnel: every client arrives from the same address, so a stranger
+// draining the bucket with junk tokens used to get the owner's own
+// Nostr-issued token answered 429. Valid tokens must never meet the limiter.
+func TestAuthRateLimit_ValidTokenNeverThrottled(t *testing.T) {
+	tm := NewTokenManager(120 * time.Second)
+	sm := NewSessionManager(4 * time.Hour)
+	ah := NewAuthHandlerWithRateLimit(tm, sm, 1, 2)
+
+	const sharedAddr = "127.0.0.1"
+	for i := 0; i < 50; i++ {
+		redeemFrom(ah, sharedAddr, "attacker-junk")
+	}
+	if w := redeemFrom(ah, sharedAddr, "attacker-junk"); w.Code != http.StatusTooManyRequests {
+		t.Fatalf("attacker's flood not throttled: %d", w.Code)
+	}
+
+	for i := 0; i < 5; i++ {
+		token, _, _ := tm.Issue()
+		w := redeemFrom(ah, sharedAddr, token)
+		if w.Code != http.StatusFound {
+			t.Fatalf("valid token #%d during a flood = %d, want %d", i, w.Code, http.StatusFound)
+		}
+		if !strings.Contains(w.Header().Get("Set-Cookie"), "dl_conn_session=") {
+			t.Fatalf("valid token #%d issued no session cookie", i)
+		}
+	}
+}
+
+// TestAuthRateLimit_PerClientAddress makes sure the failure bucket is per
+// address where the address is meaningful (behind Cloudflare): one client
+// exhausting its own budget does not throttle another.
 func TestAuthRateLimit_PerClientAddress(t *testing.T) {
 	tm := NewTokenManager(120 * time.Second)
 	sm := NewSessionManager(4 * time.Hour)
 	ah := NewAuthHandlerWithRateLimit(tm, sm, 1, 1)
 
-	fire := func(ip string) int {
-		token, _, _ := tm.Issue()
-		req := httptest.NewRequest("GET", "/auth?token="+url.QueryEscape(token), nil)
-		req.Header.Set("Cf-Connecting-Ip", ip)
-		w := httptest.NewRecorder()
-		ah.HandleAuth(w, req)
-		return w.Code
+	for i := 0; i < 10; i++ {
+		redeemFrom(ah, "198.51.100.1", "junk")
 	}
-
-	// Each address gets its own bucket, so the first request from a fresh
-	// address is never throttled no matter what another one did.
-	for _, ip := range []string{"198.51.100.1", "198.51.100.2", "198.51.100.3"} {
-		if code := fire(ip); code != http.StatusFound {
-			t.Errorf("first request from %s = %d, want %d (its bucket should be fresh)", ip, code, http.StatusFound)
+	if w := redeemFrom(ah, "198.51.100.1", "junk"); w.Code != http.StatusTooManyRequests {
+		t.Fatalf("noisy client not throttled: %d", w.Code)
+	}
+	for _, ip := range []string{"198.51.100.2", "198.51.100.3"} {
+		if w := redeemFrom(ah, ip, "junk"); w.Code != http.StatusUnauthorized {
+			t.Errorf("first failure from %s = %d, want %d (its bucket should be fresh)", ip, w.Code, http.StatusUnauthorized)
 		}
+	}
+}
+
+// TestAuthRateLimit_GlobalCap covers address rotation: many distinct
+// addresses, each within its own budget, still hit the global failure cap.
+func TestAuthRateLimit_GlobalCap(t *testing.T) {
+	tm := NewTokenManager(120 * time.Second)
+	sm := NewSessionManager(4 * time.Hour)
+	ah := NewAuthHandlerWithRateLimit(tm, sm, 1, 1)
+
+	throttled := 0
+	for i := 0; i < 5*globalFailureFactor; i++ {
+		ip := "192.0.2." + strconv.Itoa(i%250+1)
+		if redeemFrom(ah, ip, "junk").Code == http.StatusTooManyRequests {
+			throttled++
+		}
+	}
+	if throttled == 0 {
+		t.Fatal("rotating addresses never hit the global failure cap")
 	}
 }
 

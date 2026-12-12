@@ -231,7 +231,7 @@ func (sm *SessionManager) CookiesPartitioned() bool {
 func (sm *SessionManager) GetSessionID(r *http.Request) string {
 	// Check cookie
 	cookie, err := r.Cookie("dl_conn_session")
-	if err == nil && cookie.Value != "" {
+	if err == nil && cookie.Value != "" && sessionCookieUsable(r) {
 		return cookie.Value
 	}
 	// The embedded-frame cookie, only where it is not a CSRF vector.

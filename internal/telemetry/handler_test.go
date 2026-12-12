@@ -243,7 +243,11 @@ func TestHandler_CORS(t *testing.T) {
 	collector.CollectOnce()
 	getReq := httptest.NewRequest("GET", "/api/host/telemetry", nil)
 	getReq.Header.Set("Origin", "https://lluz55.github.io")
-	getReq.AddCookie(&http.Cookie{Name: "dl_conn_session", Value: sid})
+	// A cross-site fetch never carries the SameSite=Lax cookie in a real
+	// browser, and the daemon refuses it from a foreign Origin anyway
+	// (auth.sessionCookieUsable); the cross-origin client authenticates
+	// with a bearer credential.
+	getReq.Header.Set("Authorization", "Bearer "+sid)
 	getRR := httptest.NewRecorder()
 	h.ServeHTTP(getRR, getReq)
 

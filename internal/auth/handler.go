@@ -28,7 +28,8 @@ const (
 type AuthHandler struct {
 	tokens   *TokenManager
 	sessions *SessionManager
-	limiter  *RateLimiter
+	// failures throttles failed redemptions only; see failureThrottle.
+	failures *failureThrottle
 }
 
 // NewAuthHandler creates a new AuthHandler with the default /auth rate limit.
@@ -37,19 +38,20 @@ func NewAuthHandler(tokens *TokenManager, sessions *SessionManager) *AuthHandler
 }
 
 // NewAuthHandlerWithRateLimit creates a new AuthHandler bounding how fast one
-// client address may reach the token-redemption path.
+// client address may fail a token redemption. Valid tokens are never
+// throttled (see failureThrottle).
 func NewAuthHandlerWithRateLimit(tokens *TokenManager, sessions *SessionManager, perSec float64, burst int) *AuthHandler {
 	return &AuthHandler{
 		tokens:   tokens,
 		sessions: sessions,
-		limiter:  NewRateLimiter(perSec, burst, rateLimiterIdleTTL),
+		failures: newFailureThrottle(perSec, burst),
 	}
 }
 
 // RunCleanup reclaims rate-limit buckets for clients that stopped calling,
 // until ctx is done.
 func (h *AuthHandler) RunCleanup(ctx context.Context) {
-	h.limiter.RunCleanup(ctx)
+	h.failures.runCleanup(ctx)
 }
 
 // TokenHeader is the request header a non-browser client uses to present a
@@ -112,18 +114,15 @@ func (h *AuthHandler) HandleAuth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// The limiter sits here, immediately before the token map is touched:
-	// redemption both consumes a token and, on success, mints a session. That
-	// is the work an unauthenticated caller can force at will, and it is the
-	// reason /auth is rate limited per client address.
-	if !h.limiter.Allow(clientKey(r)) {
-		log.Printf("auth throttled: remote=%s token_prefix=%s",
-			h.sessions.logRequestIP(r), TokenPrefix(token))
-		AllowTooManyRequests(w)
-		return
-	}
-
 	if ok, reason := h.tokens.ConsumeWithReason(token); !ok {
+		// Only failures are charged (see failureThrottle): a valid token is
+		// redeemed even while someone else floods this endpoint — behind a
+		// front that hides the client address they all share one bucket.
+		if !h.failures.allow(clientKey(r)) {
+			h.failures.logThrottled(h.sessions.logRequestIP(r), TokenPrefix(token))
+			AllowTooManyRequests(w)
+			return
+		}
 		log.Printf("auth failed: remote=%s reason=%s token_prefix=%s",
 			h.sessions.logRequestIP(r), consumeReasonText(reason), TokenPrefix(token))
 		// An expired or already-spent token is the ordinary end of a shared
