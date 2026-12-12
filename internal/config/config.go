@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -27,7 +28,12 @@ type NostrConfig struct {
 
 // TunnelConfig holds Cloudflare Tunnel settings.
 type TunnelConfig struct {
-	ListenPort        int           `mapstructure:"listenPort"`
+	ListenPort int `mapstructure:"listenPort"`
+	// ListenAddress is the IP the HTTP server binds. Empty keeps the
+	// historical all-interfaces bind (LAN access over plain HTTP). Every
+	// front dl_conn supports — cloudflared, Tailscale Funnel — reaches it on
+	// 127.0.0.1, so "127.0.0.1" takes the daemon off the LAN entirely.
+	ListenAddress     string        `mapstructure:"listenAddress"`
 	CloudflaredPath   string        `mapstructure:"cloudflaredPath"`
 	AutoStart         bool          `mapstructure:"autoStart"`
 	InactivityTimeout time.Duration `mapstructure:"inactivityTimeout"`
@@ -402,6 +408,9 @@ func (c *Config) Validate() error {
 	if c.Tunnel.ListenPort < 1 || c.Tunnel.ListenPort > 65535 {
 		return errors.New("tunnel.listenPort must be between 1 and 65535")
 	}
+	if a := c.Tunnel.ListenAddress; a != "" && net.ParseIP(a) == nil {
+		return fmt.Errorf("tunnel.listenAddress must be an IP address (e.g. 127.0.0.1): %q", a)
+	}
 	if err := c.Tunnel.validate(); err != nil {
 		return err
 	}
@@ -524,6 +533,12 @@ func (c *Config) GetNsec() (string, error) {
 // PortString returns the listen port as a string for net.Listen.
 func (c *Config) PortString() string {
 	return strconv.Itoa(c.Tunnel.ListenPort)
+}
+
+// ListenAddr is the address the HTTP server binds: tunnel.listenAddress (all
+// interfaces when empty) and tunnel.listenPort.
+func (c *Config) ListenAddr() string {
+	return net.JoinHostPort(c.Tunnel.ListenAddress, c.PortString())
 }
 
 // AddAuthorizedNpub appends a new npub to the authorizedNpubs list in the

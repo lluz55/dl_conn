@@ -415,7 +415,7 @@ func run(cmd *cobra.Command, _ []string) error {
 	if harnessDir == "" {
 		harnessDir = filepath.Join(".", "harness")
 	}
-	fs := securityHeaders(http.FileServer(http.Dir(webDir)))
+	fs := securityHeaders(http.FileServer(noDirListing{http.Dir(webDir)}))
 	mux.Handle("/", proxy.RootFallback(router, fs, http.Dir(webDir)))
 
 	// Local UI harness — opt-in, and off by default.
@@ -563,8 +563,8 @@ func run(cmd *cobra.Command, _ []string) error {
 	})
 
 	server := &http.Server{
-		Addr:         ":" + cfg.PortString(),
-		Handler:      loggingMiddleware(mux),
+		Addr:         cfg.ListenAddr(),
+		Handler:      loggingMiddleware(mux, sessionMgr),
 		ReadTimeout:  30 * time.Second,
 		WriteTimeout: 0, // unlimited for streaming
 		IdleTimeout:  120 * time.Second,
@@ -572,7 +572,7 @@ func run(cmd *cobra.Command, _ []string) error {
 
 	// Start HTTP server (listens on localhost, cloudflared tunnels to it)
 	go func() {
-		log.Printf("HTTP server listening on :%s", cfg.PortString())
+		log.Printf("HTTP server listening on %s", cfg.ListenAddr())
 		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			log.Fatalf("server error: %v", err)
 		}
@@ -720,13 +720,15 @@ func (rec *statusRecorder) Unwrap() http.ResponseWriter {
 	return rec.ResponseWriter
 }
 
-func loggingMiddleware(next http.Handler) http.Handler {
+// loggingMiddleware writes one access-log line per request. The client
+// address goes through the session manager so auth.logIPs applies here too.
+func loggingMiddleware(next http.Handler, sm *auth.SessionManager) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(rec, r)
 		log.Printf("%s %s remote=%s status=%d duration=%s",
-			r.Method, r.URL.Path, r.RemoteAddr, rec.status, time.Since(start))
+			r.Method, r.URL.Path, sm.IPForLog(r), rec.status, time.Since(start))
 	})
 }
 

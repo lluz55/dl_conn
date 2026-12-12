@@ -1,13 +1,18 @@
 package main
 
 import (
+	"bytes"
+	"log"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"dl_conn/internal/auth"
 )
 
 // The access-log wrapper sits in front of every proxied request, so a
@@ -24,7 +29,7 @@ func TestLoggingMiddleware_AllowsWebSocketUpgrade(t *testing.T) {
 		}
 		defer conn.Close()
 		_ = conn.WriteMessage(websocket.TextMessage, []byte("hello"))
-	})))
+	}), testSessionManager()))
 	defer srv.Close()
 
 	c, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http"), nil)
@@ -71,5 +76,30 @@ func TestStatusRecorder_RecordsUpgradeAndUnwraps(t *testing.T) {
 	<-done
 	if rec == nil || rec.status != http.StatusSwitchingProtocols {
 		t.Errorf("recorded status = %v, want %d", rec, http.StatusSwitchingProtocols)
+	}
+}
+
+func testSessionManager() *auth.SessionManager {
+	return auth.NewSessionManagerWithOptions(time.Minute, auth.Options{AnonymizeLogs: true})
+}
+
+// The access log is the noisiest place a client address lands; it must follow
+// auth.logIPs like every other log line instead of printing RemoteAddr raw.
+func TestLoggingMiddleware_AnonymizesRemote(t *testing.T) {
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	defer log.SetOutput(os.Stderr)
+
+	h := loggingMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}), testSessionManager())
+	req := httptest.NewRequest(http.MethodGet, "/x", nil)
+	req.RemoteAddr = "203.0.113.77:51234"
+	h.ServeHTTP(httptest.NewRecorder(), req)
+
+	line := buf.String()
+	if strings.Contains(line, "203.0.113.77") || strings.Contains(line, "51234") {
+		t.Fatalf("access log leaked the raw address: %q", line)
+	}
+	if !strings.Contains(line, "remote=203.0.113.") {
+		t.Fatalf("access log lost the anonymized address: %q", line)
 	}
 }
