@@ -281,10 +281,3 @@ telemetry:
   # render it (required for the host-telemetry card to show any data at all,
   # including on a GitHub Pages copy which has no session to hit /api/host/telemetry).
   exposeViaNostr: false
-
-# APK publishing at /api/apps (used by dl-conn-mcp). Off by default.
-# On NixOS use an absolute, writable dir: the config lives in the read-only store.
-apps:
-  enabled: false
-  dir: /var/lib/dl-conn/apps
-  maxSizeMB: 200

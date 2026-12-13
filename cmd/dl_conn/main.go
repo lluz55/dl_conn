@@ -17,7 +17,6 @@ import (
 	"syscall"
 	"time"
 
-	"dl_conn/internal/apps"
 	"dl_conn/internal/auth"
 	"dl_conn/internal/config"
 	"dl_conn/internal/health"
@@ -533,23 +532,6 @@ func run(cmd *cobra.Command, _ []string) error {
 	// headers instead of two endpoints held identical by hand. The handler
 	// dispatches on the path suffix, so each route is only registered when the
 	// data it serves can actually exist.
-	// APK publishing (opt-in): dl-conn-mcp uploads builds here with a token
-	// obtained over Nostr; the SPA can list and download them with a session.
-	if cfg.Apps.Enabled {
-		dir := cfg.Apps.Dir
-		if !filepath.IsAbs(dir) {
-			dir = filepath.Join(filepath.Dir(configPath), dir)
-		}
-		appStore, err := apps.NewStore(dir, int64(cfg.Apps.MaxSizeMB)<<20)
-		if err != nil {
-			return fmt.Errorf("apps store: %w", err)
-		}
-		appsHandler := securityHeaders(apps.NewHandler(appStore, sessionMgr, tokenMgr))
-		mux.Handle("/api/apps", appsHandler)
-		mux.Handle("/api/apps/", appsHandler)
-		log.Printf("APK publishing enabled at /api/apps (dir=%s)", dir)
-	}
-
 	if telCollector != nil || histStore != nil {
 		telHandler := telemetry.NewHandler(telCollector, sessionMgr).WithTokens(tokenMgr)
 		// Hand the store over so the route can also answer ?from=&to= with a
@@ -609,8 +591,11 @@ func run(cmd *cobra.Command, _ []string) error {
 	server := &http.Server{
 		Addr:         cfg.ListenAddr(),
 		Handler:      loggingMiddleware(mux, sessionMgr),
-		ReadTimeout:  30 * time.Second,
-		WriteTimeout: 0, // unlimited for streaming
+		// Only the headers are time-boxed (slowloris). A whole-request
+		// ReadTimeout would also cut request bodies, i.e. any upload to a
+		// proxied service (an APK publish to dl_store) slower than the limit.
+		ReadHeaderTimeout: 30 * time.Second,
+		WriteTimeout:      0, // unlimited for streaming
 		IdleTimeout:  120 * time.Second,
 	}
 

@@ -278,17 +278,6 @@ type PrometheusConfig struct {
 	Port          int    `mapstructure:"port"`
 }
 
-// AppsConfig enables /api/apps, where authenticated clients upload Android
-// APKs to the host (see internal/apps). Off by default.
-type AppsConfig struct {
-	Enabled bool `mapstructure:"enabled"`
-	// Dir holds the uploaded releases; relative paths resolve against the
-	// config file's directory. Default "apps".
-	Dir string `mapstructure:"dir"`
-	// MaxSizeMB bounds a single upload. Default 200.
-	MaxSizeMB int `mapstructure:"maxSizeMB"`
-}
-
 // Config is the top-level configuration.
 type Config struct {
 	Nostr        NostrConfig        `mapstructure:"nostr"`
@@ -299,7 +288,6 @@ type Config struct {
 	Auth         AuthConfig         `mapstructure:"auth"`
 	Telemetry    TelemetryConfig    `mapstructure:"telemetry"`
 	Prometheus   PrometheusConfig   `mapstructure:"prometheus"`
-	Apps         AppsConfig         `mapstructure:"apps"`
 }
 
 // DefaultRelays contains public Nostr relays used when none are explicitly configured.
@@ -356,8 +344,6 @@ func LoadWithServicesDir(configPath, servicesDirOverride string) (*Config, error
 	v.SetDefault("auth.partitionedCookies", false)
 	v.SetDefault("auth.embedOrigin", "")
 	v.SetDefault("telemetry.enabled", true)
-	v.SetDefault("apps.dir", "apps")
-	v.SetDefault("apps.maxSizeMB", 200)
 	v.SetDefault("telemetry.intervalSeconds", 10)
 	v.SetDefault("telemetry.retentionDays", 7)
 	v.SetDefault("telemetry.exposeViaNostr", false)

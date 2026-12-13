@@ -1845,3 +1845,16 @@ diretório), upload limitado por `apps.maxSizeMB` (413), gravação atômica via
 arquivo temporário + rename, e o payload precisa começar com a assinatura zip
 `PK\x03\x04`. No NixOS `apps.dir` deve ser absoluto e gravável
 (`/var/lib/dl-conn/apps`), pois o config fica no store somente-leitura.
+
+## 2026-12-12 — `/api/apps` removido; publicação passa para a dl_store
+
+O pacote `internal/apps` e a chave `apps:` saíram. A publicação de APKs agora é
+da [dl_store](https://github.com/lluz55/dl_store), um serviço próprio atrás do
+proxy (`/store`, drop-in `dl-store.yaml`) com catálogo, público por release e
+auto update no Android; o `dl-conn-mcp` e a skill `publish-apk` foram
+aposentados. Uma chave `apps:` que sobrar num config antigo é ignorada.
+
+No mesmo passo, o servidor HTTP principal trocou `ReadTimeout: 30s` por
+`ReadHeaderTimeout: 30s`: o primeiro limitava a leitura do corpo inteiro e
+cortaria qualquer upload para um serviço proxiado (um APK grande pelo Funnel)
+que levasse mais de 30 s. A proteção contra slowloris continua no cabeçalho.
