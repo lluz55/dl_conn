@@ -173,7 +173,7 @@ in
         '';
         Restart = "always";
         RestartSec = "10s";
-        ExecReload = "kill -HUP $MAINPID";
+        ExecReload = "${pkgs.coreutils}/bin/kill -HUP $MAINPID";
         Environment = [
           "PATH=${lib.makeBinPath [ pkgs.cloudflared ]}"
           # SPA is bundled inside the package itself (cp -r web $out/share/web
