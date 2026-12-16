@@ -60,6 +60,12 @@ mesmo repositório.
 |-----|--------|----------------------------------|-----------------------------------------------------------|---------------|-----------|
 | O21 | Observabilidade | Endpoint Prometheus local | [o21-prometheus-observability.md](o21-prometheus-observability.md) | ✅ concluída | 6/6 |
 
+### Trilha de vídeo (2026-12-16)
+
+| #   | Trilha | Fase | Arquivo | Status | Progresso |
+|-----|--------|------|---------|--------|-----------|
+| W22 | Vídeo | Sonda de conexão direta das câmeras | [w22-p2p-camera-probe.md](w22-p2p-camera-probe.md) | 🚧 em progresso | 3/4 |
+
 Bloqueios cruzados: **P20 depende de P17** (o split de `app.js` em módulos ES é
 pré-requisito da reorganização dos cards em `index.html`) e **P18 depende de
 P17** (o fingerprint por hash pressupõe `web/_min/`). **S15 não bloqueia nada**

@@ -1,0 +1,14 @@
+/* p2p-test.html only; tokens come from style.css. */
+.p2p { display: grid; gap: var(--gap-md); max-width: 40rem; margin: 0 auto; padding: var(--gap-lg) var(--gap-md); }
+.p2p h1 { font: var(--fw-semibold) var(--fs-2xl)/var(--lh-tight) var(--font-display); }
+.p2p-status { padding: var(--gap-md); border-radius: var(--radius-md); background: var(--color-surface-2); }
+.p2p-status[data-kind="ok"] { background: var(--color-success); color: var(--color-on-success); }
+.p2p-status[data-kind="error"] { background: var(--color-error); color: var(--color-on-error); }
+.p2p select, .p2p button { min-height: 48px; padding: 0 var(--gap-md); border: 0; border-radius: var(--radius-btn); font: inherit; }
+.p2p select { background: var(--color-surface-2); color: var(--color-text); }
+.p2p button { background: var(--color-primary); color: var(--color-on-primary); font-weight: var(--fw-semibold); }
+.p2p button:disabled { opacity: 0.5; }
+.p2p video { width: 100%; aspect-ratio: 16 / 9; border-radius: var(--radius-md); background: var(--color-surface-3); }
+.p2p dl { display: grid; grid-template-columns: 1fr auto; gap: var(--gap-sm) var(--gap-md); margin: 0; }
+.p2p dd { margin: 0; font-family: var(--font-mono); text-align: right; }
+.p2p-note { color: var(--color-text-2); font-size: var(--fs-xs); }
