@@ -59,23 +59,15 @@ func (h *AuthHandler) RunCleanup(ctx context.Context) {
 // the tunnel's TLS, and it is never forwarded to a proxied service.
 const TokenHeader = "X-Dl-Conn-Token"
 
-// getTokenSunset is the date after which GET /auth?token=… stops being served.
-// Advertised in the Sunset response header so anything driving the endpoint
-// programmatically can migrate to POST or the token header before the legacy
-// path is removed, rather than discovering it as a sudden 404.
-const getTokenSunset = "Wed, 01 Jul 2026 00:00:00 GMT"
-
 // HandleAuth redeems a one-time token and issues a session cookie.
 //
-// Three ways in, in the order they are read: the X-Dl-Conn-Token header (any
-// method), the `token` query parameter (GET/HEAD), and the request body
-// (POST, form-encoded or JSON).
+// Two ways in, in the order they are read: the X-Dl-Conn-Token header (any
+// method) and the request body (POST, form-encoded or JSON). The legacy
+// `token` query parameter was removed after its Sunset date (2026-07-01).
 //
 // The body and header forms exist because a token in a URL is a token in
 // browser history, in cloudflared's and the service's access logs, and in the
-// Referer of anything the landing page loads. GET stays supported for the one
-// release the Sunset header promises, and answers with a Warning so a client
-// that ignores Sunset still learns it is on a deprecated path.
+// Referer of anything the landing page loads.
 //
 // On success: GET/HEAD redirect (302) to the redirect target; a form-POST
 // submission redirects (303) the same way, so the Set-Cookie on that
@@ -170,7 +162,8 @@ func (h *AuthHandler) readCredentials(r *http.Request) (token, redirect string, 
 	case http.MethodPost:
 		token, redirect, err = postCredentials(r)
 	default:
-		token = r.URL.Query().Get("token")
+		// GET/HEAD: the token is never read from the URL. Only the redirect
+		// target is, so a bounce to the login page can resume the trip.
 		redirect = r.URL.Query().Get("redirect")
 	}
 	if err != nil {
@@ -257,7 +250,6 @@ func (h *AuthHandler) issue(w http.ResponseWriter, r *http.Request, redirectPara
 	// first-party context, which is the only way the SPA on a non-tunnel
 	// origin can establish a session in modern Chrome.
 	if r.Method == http.MethodGet || r.Method == http.MethodHead {
-		markDeprecatedGet(w)
 		http.Redirect(w, r, SafeRedirect(redirectParam), http.StatusFound)
 		return
 	}
@@ -273,14 +265,6 @@ func (h *AuthHandler) issue(w http.ResponseWriter, r *http.Request, redirectPara
 	}
 	w.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(w).Encode(map[string]string{"redirect": target})
-}
-
-// markDeprecatedGet flags the legacy GET form without changing its behavior.
-// Warning: 299 is the deprecating agent telling the client this answer is a
-// temporary substitute for the POST form, which is the RFC 7234 reading of it.
-func markDeprecatedGet(w http.ResponseWriter) {
-	w.Header().Set("Sunset", getTokenSunset)
-	w.Header().Set("Warning", `299 - "Use POST /auth or the `+TokenHeader+` header; GET with a token query parameter is deprecated"`)
 }
 
 // HandleLogout processes POST /auth/logout: revokes the caller's session

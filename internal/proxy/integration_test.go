@@ -48,7 +48,8 @@ func TestIntegration_FullAuthFlow(t *testing.T) {
 	token, _, _ := tm.Issue()
 
 	// Step 1: authenticate via /auth
-	req := httptest.NewRequest("GET", "/auth?token="+token+"&redirect=/hass/", nil)
+	req := httptest.NewRequest("GET", "/auth?redirect=/hass/", nil)
+	req.Header.Set(auth.TokenHeader, token)
 	w := httptest.NewRecorder()
 	ah.HandleAuth(w, req)
 

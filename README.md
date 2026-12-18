@@ -108,7 +108,7 @@ Veja `nixos/module.nix`.
 | Rota                     | Método   | Finalidade                                                                     |
 |--------------------------|----------|--------------------------------------------------------------------------------|
 | `/auth`                  | `POST`   | Resgata um token de uso único no corpo (form ou JSON); responde `200 {"redirect": …}`. **Forma preferida.** |
-| `/auth`                  | `GET`    | Legado: `?token=…`. Ainda funciona, com `Sunset`/`Warning: 299` avisando a depreciação. |
+| `/auth`                  | `GET`    | Removido (Sunset 2026-07-01): `?token=…` não é mais lido; só `redirect` é usado. |
 | `/auth`                  | qualquer | `X-Dl-Conn-Token: <token>` — para clientes sem cookie jar. TLS-only; nunca é encaminhado a um serviço. |
 | `/auth/logout`           | `POST`   | Revoga a sessão do lado do servidor.                                            |
 | `/api/auth/stepup`       | `POST`   | Emite a prova de step-up (HMAC, 5 min) para a sessão atual. Só é exigida nas rotas listadas em `auth.stepUpProtected`; sem ela, uma rota protegida responde `401 {"error":"step-up required"}`. |

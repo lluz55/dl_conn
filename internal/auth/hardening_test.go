@@ -66,7 +66,8 @@ func TestAuthRateLimit(t *testing.T) {
 	throttled := 0
 	for i := 0; i < 30; i++ {
 		token, _, _ := tm.Issue()
-		req := httptest.NewRequest("GET", "/auth?token="+url.QueryEscape(token), nil)
+		req := httptest.NewRequest("GET", "/auth", nil)
+		req.Header.Set(TokenHeader, token)
 		req.Header.Set("Cf-Connecting-Ip", "203.0.113.7")
 		w := httptest.NewRecorder()
 		ah.HandleAuth(w, req)
@@ -98,7 +99,8 @@ func TestAuthRateLimit_PerClientAddress(t *testing.T) {
 
 	fire := func(ip string) int {
 		token, _, _ := tm.Issue()
-		req := httptest.NewRequest("GET", "/auth?token="+url.QueryEscape(token), nil)
+		req := httptest.NewRequest("GET", "/auth", nil)
+		req.Header.Set(TokenHeader, token)
 		req.Header.Set("Cf-Connecting-Ip", ip)
 		w := httptest.NewRecorder()
 		ah.HandleAuth(w, req)
@@ -268,9 +270,9 @@ func TestAuthPostFlow_Invalid(t *testing.T) {
 	}
 }
 
-// TestAuthGetDeprecation pins the compatibility window: GET keeps working, and
-// says so, rather than being removed under callers that never read Sunset.
-func TestAuthGetDeprecation(t *testing.T) {
+// TestAuthGetQueryTokenRemoved pins that GET /auth?token=… is no longer
+// accepted: the legacy form was removed after its 2026-07-01 Sunset date.
+func TestAuthGetQueryTokenRemoved(t *testing.T) {
 	tm := NewTokenManager(120 * time.Second)
 	sm := NewSessionManager(4 * time.Hour)
 	ah := NewAuthHandler(tm, sm)
@@ -280,14 +282,11 @@ func TestAuthGetDeprecation(t *testing.T) {
 	w := httptest.NewRecorder()
 	ah.HandleAuth(w, req)
 
-	if w.Code != http.StatusFound {
-		t.Fatalf("status = %d, want %d (GET must keep working during deprecation)", w.Code, http.StatusFound)
+	if w.Header().Get("Set-Cookie") != "" {
+		t.Errorf("GET with a query token issued a session (status %d)", w.Code)
 	}
-	if got := w.Header().Get("Warning"); !strings.HasPrefix(got, "299") {
-		t.Errorf("Warning = %q, want a 299 deprecation notice", got)
-	}
-	if got := w.Header().Get("Sunset"); got != getTokenSunset {
-		t.Errorf("Sunset = %q, want %q", got, getTokenSunset)
+	if ok, _ := tm.ConsumeWithReason(token); !ok {
+		t.Errorf("token was consumed by the removed GET form")
 	}
 }
 
