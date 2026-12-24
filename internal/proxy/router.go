@@ -11,6 +11,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -180,6 +181,9 @@ func (rt *Router) buildProxy(i int) {
 		rewritten := body
 		if rewrite {
 			rewritten = rewriteAssetPaths(rewritten, prefix)
+			if isHTML(contentType) {
+				rewritten = credentialManifestLinks(rewritten)
+			}
 		}
 		if inject {
 			rewritten = injectFrameBridge(rewritten, embedOrigin)
@@ -286,13 +290,12 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return // handled by static file server
 	}
 
-	// Zero-Trust: every other request requires a valid session, except web
-	// app manifests. Browsers fetch <link rel="manifest"> without
-	// credentials regardless of crossorigin, so the session cookie never
-	// reaches this request; a manifest only carries public metadata (icon,
-	// name, theme color), so exempting it is safe.
-	if !strings.HasSuffix(r.URL.Path, ".webmanifest") &&
-		(rt.sessions == nil || !rt.sessions.ValidateSession(r)) {
+	// Zero-Trust: every other request requires a valid session, with no
+	// exemption by path. The caller picks the path, and a backend with a
+	// catch-all route answers any of them, so a suffix says nothing about what
+	// the request reaches. Web app manifests, which browsers fetch without
+	// credentials by default, are handled by credentialManifestLinks.
+	if rt.sessions == nil || !rt.sessions.ValidateSession(r) {
 		log.Printf("auth denied: path=%q remote=%s reason=missing or invalid session",
 			r.URL.Path, rt.clientIPForLog(r))
 		// A person opening a stale link (expired session, bookmarked
@@ -664,6 +667,30 @@ func rewriteAssetPaths(body []byte, prefix string) []byte {
 		}
 	}
 	return body
+}
+
+// manifestLink matches a <link> tag whose rel is "manifest".
+var manifestLink = regexp.MustCompile(`(?i)<link(\s[^>]*)?\srel\s*=\s*(?:"manifest"|'manifest'|manifest\b)[^>]*`)
+
+// credentialManifestLinks makes the browser send the session cookie when it
+// fetches a proxied page's web app manifest. The default for
+// <link rel="manifest"> is a request without credentials, which the session
+// check refuses; crossorigin="use-credentials" is the opt-in.
+//
+// The attribute goes first because HTML keeps the first of two duplicates, so
+// it wins over a crossorigin the page already has. A manifest on another
+// origin is left alone: it needs no dl_conn session, and asking for
+// credentials there would fail CORS.
+func credentialManifestLinks(body []byte) []byte {
+	return manifestLink.ReplaceAllFunc(body, func(tag []byte) []byte {
+		if bytes.Contains(tag, []byte("//")) {
+			return tag
+		}
+		const open = len("<link")
+		out := append([]byte{}, tag[:open]...)
+		out = append(out, ` crossorigin="use-credentials"`...)
+		return append(out, tag[open:]...)
+	})
 }
 
 // relocateRedirect rewrites a backend's root-absolute Location header back

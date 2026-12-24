@@ -4,6 +4,12 @@ type: log
 
 # Log de curadoria do conhecimento
 
+## 2026-12-24
+
+- **Desvio de autenticação por `.webmanifest` fechado.** A isenção criada em
+  `fa274af` deixava qualquer requisição com esse sufixo chegar aos serviços sem
+  sessão. Ver item 15 de [security.md](concepts/security.md#hardening-de-borda).
+
 ## 2026-12-11
 
 - **Revisão de segurança da superfície exposta pelo Funnel.** Medido: todo

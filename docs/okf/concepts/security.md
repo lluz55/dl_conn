@@ -274,6 +274,14 @@ Nenhum deles altera o protocolo Nostr.
     do navegador (`Path=/`) ou deslogar o usuário.
 14. **Log de acesso segue `auth.logIPs`.** A linha `GET /… remote=` passa pelo
     mesmo `IPForLog` das decisões de auth, em vez de gravar o `RemoteAddr` cru.
+15. **Nenhum caminho dispensa sessão nos serviços** (2026-12-24,
+    `internal/proxy/router.go`). O roteador isentava `*.webmanifest`, porque o
+    browser busca o manifest sem credenciais. Mas quem escolhe o caminho é o
+    cliente: qualquer rota terminada nesse sufixo, com qualquer método e
+    inclusive WebSocket, chegava ao backend sem login. A isenção saiu; o proxy
+    agora acrescenta `crossorigin="use-credentials"` ao `<link rel="manifest">`
+    do HTML dos serviços, e o browser passa a mandar o cookie. Não reintroduzir
+    isenção por caminho: `session_required_test.go` cobre isso.
 
 **Pendentes (recomendados, não implementados):** prefixo `__Host-` no cookie
 de sessão (impede *cookie tossing* com `Domain=tailXXXX.ts.net` por um nó

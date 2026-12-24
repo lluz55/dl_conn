@@ -9,6 +9,13 @@ arquivo não é lido por nenhum código.
 
 ## [Não publicado]
 
+### Segurança
+
+- **Serviços acessíveis sem login por caminhos terminados em `.webmanifest`:**
+  a isenção de sessão para manifests de PWA valia para qualquer rota, método e
+  WebSocket. Agora todo caminho de serviço exige sessão, e o proxy marca o link
+  do manifest para o browser enviar o cookie.
+
 ### Corrigido
 
 - **Desbloqueio biométrico era inútil em mobile:** o `SessionManager`
