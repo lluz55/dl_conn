@@ -218,7 +218,7 @@ func isCLIInvocation(pid int) bool {
 	}
 	for _, arg := range strings.Split(string(raw), "\x00") {
 		switch arg {
-		case "npubs", "keygen":
+		case "npubs", "keygen", "passkey":
 			return true
 		}
 	}

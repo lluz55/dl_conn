@@ -17,6 +17,7 @@ type TokenManager struct {
 type tokenEntry struct {
 	createdAt time.Time
 	used      bool
+	pubKey    string
 }
 
 // NewTokenManager creates a TokenManager with the given one-time token TTL.
@@ -29,6 +30,12 @@ func NewTokenManager(ttl time.Duration) *TokenManager {
 
 // Issue creates a new cryptographically-secure one-time token.
 func (m *TokenManager) Issue() (string, time.Duration, error) {
+	return m.IssueFor("")
+}
+
+// IssueFor is Issue for a known Nostr identity (hex pubkey), which the
+// session created from the token inherits.
+func (m *TokenManager) IssueFor(pubKey string) (string, time.Duration, error) {
 	b := make([]byte, 32) // 256-bit CSPRNG
 	if _, err := rand.Read(b); err != nil {
 		return "", 0, err
@@ -36,7 +43,7 @@ func (m *TokenManager) Issue() (string, time.Duration, error) {
 	token := base64.URLEncoding.EncodeToString(b)
 
 	m.mu.Lock()
-	m.tokens[token] = tokenEntry{createdAt: time.Now()}
+	m.tokens[token] = tokenEntry{createdAt: time.Now(), pubKey: pubKey}
 	m.mu.Unlock()
 
 	return token, m.ttl, nil
@@ -64,25 +71,29 @@ func (m *TokenManager) Consume(token string) bool {
 // rejection, so callers can log/return a precise diagnosis instead of a
 // generic "invalid or expired" message.
 func (m *TokenManager) ConsumeWithReason(token string) (bool, ConsumeResult) {
+	_, reason := m.Redeem(token)
+	return reason == ConsumeOK, reason
+}
+
+// Redeem is ConsumeWithReason plus the identity the token was issued to.
+func (m *TokenManager) Redeem(token string) (pubKey string, reason ConsumeResult) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	entry, ok := m.tokens[token]
 	if !ok {
-		return false, ConsumeUnknown
+		return "", ConsumeUnknown
 	}
 	if entry.used {
-		return false, ConsumeAlreadyUsed
+		return "", ConsumeAlreadyUsed
 	}
 	if time.Since(entry.createdAt) > m.ttl {
 		delete(m.tokens, token)
-		return false, ConsumeExpired
+		return "", ConsumeExpired
 	}
-	m.tokens[token] = tokenEntry{
-		createdAt: entry.createdAt,
-		used:      true,
-	}
-	return true, ConsumeOK
+	entry.used = true
+	m.tokens[token] = entry
+	return entry.pubKey, ConsumeOK
 }
 
 // Validate reports whether token is a valid, unexpired token.

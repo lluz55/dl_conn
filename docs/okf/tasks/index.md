@@ -53,6 +53,7 @@ mesmo repositório.
 | P18 | Performance | Hot path do proxy e polling                           | [p18-perf-hotpath.md](p18-perf-hotpath.md)           | ⏳ pendente      | 0/10 |
 | U19 | Usabilidade | Feedback de descoberta e renovação                    | [u19-usability-discovery.md](u19-usability-discovery.md) | ⏳ pendente  | 0/9 |
 | U20 | Usabilidade | Mobile flow e biometria PRF                           | [u20-usability-mobile-prf.md](u20-usability-mobile-prf.md) | 🚧 em progresso | 1/10 |
+| S18 | Segurança | Passkey depois do login Nostr | [s18-passkey.md](s18-passkey.md) | 🚧 em progresso | 5/7 |
 
 ### Trilha de observabilidade (2026-10-08)
 

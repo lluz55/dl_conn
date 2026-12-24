@@ -3,7 +3,6 @@ package auth
 import (
 	"crypto/rand"
 	"encoding/base64"
-	"log"
 	"net"
 	"net/http"
 	"sync"
@@ -20,6 +19,8 @@ type SessionManager struct {
 	anonymizeLogs bool
 	partitioned   bool
 	embedOrigin   string
+	maxAge        time.Duration
+	passkey       *PasskeyPolicy
 }
 
 // Options configures a SessionManager beyond its TTL. The zero value is the
@@ -33,6 +34,12 @@ type Options struct {
 	// EmbedOrigin is the origin allowed to frame proxied services; empty
 	// disables embedding. See embed.go.
 	EmbedOrigin string
+	// MaxAge is a session's absolute lifetime, however active it is. Zero
+	// means no limit beyond the idle TTL.
+	MaxAge time.Duration
+	// Passkey, when set, requires a passkey on top of the Nostr login. See
+	// access.go.
+	Passkey *PasskeyPolicy
 }
 
 // Session represents an authenticated user session.
@@ -46,6 +53,15 @@ type Session struct {
 	// a copied/leaked cookie alone isn't enough to keep the tunnel-wide
 	// access it grants — see docs/okf/concepts/security.md.
 	IP string
+	// PubKey is the Nostr identity (hex) whose login created the session.
+	PubKey string
+	// Embedded marks a session that lives in the embedded-frame cookie.
+	Embedded bool
+	// Verified and CredentialID record the passkey check (see MarkVerified).
+	Verified     bool
+	CredentialID string
+	// sensitiveAt is the last passkey check or NeedRecent use.
+	sensitiveAt time.Time
 }
 
 // NewSessionManager creates a SessionManager with the given session TTL.
@@ -62,6 +78,8 @@ func NewSessionManagerWithOptions(ttl time.Duration, opts Options) *SessionManag
 		anonymizeLogs: opts.AnonymizeLogs,
 		partitioned:   opts.Partitioned,
 		embedOrigin:   opts.EmbedOrigin,
+		maxAge:        opts.MaxAge,
+		passkey:       opts.Passkey,
 	}
 	go sm.cleanupLoop()
 	return sm
@@ -70,55 +88,39 @@ func NewSessionManagerWithOptions(ttl time.Duration, opts Options) *SessionManag
 // CreateSession creates a new session bound to r's client address and
 // returns its ID.
 func (sm *SessionManager) CreateSession(r *http.Request) string {
-	b := make([]byte, 32)
-	rand.Read(b)
-	id := base64.URLEncoding.EncodeToString(b)
+	return sm.CreateSessionFor(r, "")
+}
 
+// CreateSessionFor is CreateSession for a known Nostr identity (hex pubkey).
+func (sm *SessionManager) CreateSessionFor(r *http.Request, pubKey string) string {
+	id := randomID()
 	now := time.Now()
-	sm.mu.Lock()
-	sm.sessions[id] = &Session{
+	s := &Session{
 		ID:        id,
 		CreatedAt: now,
 		LastSeen:  now,
 		IP:        ClientIP(r),
+		PubKey:    pubKey,
+		Embedded:  sm.EmbedRedemption(r),
 	}
+	sm.mu.Lock()
+	sm.sessions[id] = s
 	sm.mu.Unlock()
 	return id
 }
 
-// ValidateSession checks whether r carries a live session cookie for a
-// session still within its TTL and originating from the same client (see
-// sameClient) it was created from, sliding its expiration forward on
-// success.
+// randomID returns a 256-bit random identifier.
+func randomID() string {
+	b := make([]byte, 32)
+	_, _ = rand.Read(b) // never fails; crypto/rand aborts the process instead
+	return base64.URLEncoding.EncodeToString(b)
+}
+
+// ValidateSession reports whether r carries a live session that may use the
+// daemon as a whole: with a passkey policy, one whose passkey was verified.
+// Routes with a different requirement use Authorize.
 func (sm *SessionManager) ValidateSession(r *http.Request) bool {
-	sessionID := sm.GetSessionID(r)
-	if sessionID == "" {
-		return false
-	}
-	ip := ClientIP(r)
-
-	sm.mu.Lock()
-	defer sm.mu.Unlock()
-
-	s, ok := sm.sessions[sessionID]
-	if !ok {
-		return false
-	}
-	if time.Since(s.LastSeen) > sm.ttl {
-		delete(sm.sessions, sessionID)
-		return false
-	}
-	if !sameClient(s.IP, ip) {
-		// Not deleted: a stolen cookie shouldn't be able to evict the
-		// legitimate session, and a legitimate client whose address
-		// genuinely changed (Wi-Fi/cellular handoff, ISP re-IP) just needs
-		// to redeem a fresh token rather than losing the session outright.
-		log.Printf("session denied: id_prefix=%s bound_ip=%s request_ip=%s reason=ip mismatch",
-			TokenPrefix(sessionID), sm.logIP(s.IP), sm.logIP(ip))
-		return false
-	}
-	s.LastSeen = time.Now() // sliding renewal
-	return true
+	return sm.Authorize(r, NeedVerified) == Granted
 }
 
 // Invalidate removes a session immediately, regardless of TTL. Used by
@@ -260,7 +262,7 @@ func (sm *SessionManager) Cleanup() {
 	defer sm.mu.Unlock()
 	now := time.Now()
 	for id, s := range sm.sessions {
-		if now.Sub(s.LastSeen) > sm.ttl {
+		if sm.expired(s, now) {
 			delete(sm.sessions, id)
 		}
 	}

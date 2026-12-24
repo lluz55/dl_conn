@@ -426,6 +426,44 @@ sensíveis, `auth.stepUpProtected` acrescenta uma segunda prova, de vida curta:
   `401`. Um operador que nunca ligou o step-up não paga uma requisição extra por
   poll, porque o `401` simplesmente nunca chega.
 
+## Passkey depois do login Nostr (`auth.passkey`)
+
+A chave Nostr prova quem pediu o acesso, mas é um fator só e pode ser copiada.
+Com `auth.passkey.required: true`, o login Nostr sozinho abre apenas
+`exemptPrefixes`; todo o resto exige uma passkey verificada naquela sessão.
+Desligado (o padrão), nada muda.
+
+- **Níveis** (`internal/auth/access.go`): `NeedSession` (prefixos isentos),
+  `NeedVerified` (padrão) e `NeedRecent` (`sensitivePrefixes` e sempre
+  `/local/`), que pede a passkey de novo após `sensitiveIdle` sem uso.
+  `ValidateSession` equivale a `NeedVerified`, então uma rota nova nasce
+  protegida.
+- **O nível é o do serviço resolvido, não o do caminho digitado.** `Referer` e
+  o cookie de serviço são escolhidos pelo cliente. Um serviço que divide o
+  `target` com um sensível herda a exigência.
+- **Dono:** token e sessão carregam o npub. A passkey só vale para o npub que
+  a cadastrou. A chave do host, sem passkey, só alcança os prefixos isentos.
+- **Verificação** (`internal/passkey/handler.go`): desafio de uso único preso à
+  sessão, origem e RP ID fixos em `tunnel.publicURL`, verificação do usuário
+  obrigatória, contador regressivo recusado. O ID da sessão é trocado ao subir
+  de nível.
+- **Cadastro só pelo host:** `dl_conn passkey enroll --npub <npub>` gera um link
+  de 10 minutos e uso único. O código vai no fragmento da URL, fora dos logs.
+- **Recuperação:** o primeiro cadastro mostra 10 códigos de uso único; o
+  arquivo guarda só o SHA-256 (são 80 bits aleatórios, não uma senha).
+  `dl_conn passkey recovery` troca todos.
+- **Revogação:** `dl_conn passkey revoke <id>` remove a passkey e, pelo SIGHUP,
+  encerra as sessões abertas com ela. O mesmo reload encerra as sessões de um
+  npub retirado da allowlist.
+- **Dentro do launcher:** a página roda no próprio iframe; só `embedOrigin`
+  pode emoldurá-la e só ele é aceito como `topOrigin`.
+- **Prazo máximo:** `auth.sessionMaxAge` (12 h) vale com ou sem passkey.
+
+Limites conhecidos: um WebSocket já aberto não é cortado quando a sessão vence;
+a telemetria aceita o token Nostr sem passkey (o launcher depende disso); e um
+XSS em qualquer serviço ainda age com a sessão aberta, porque todos dividem a
+origem do túnel. Trocar o hostname invalida todas as passkeys.
+
 ## Ciclo de vida da chave
 
 A `nsec` decodificada é o único estado do processo que não deve sobreviver ao

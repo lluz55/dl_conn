@@ -191,7 +191,10 @@ export class EmbedView {
     frame.setAttribute("sandbox",
       "allow-scripts allow-same-origin allow-forms allow-popups " +
       "allow-popups-to-escape-sandbox allow-downloads allow-modals");
-    frame.setAttribute("allow", "fullscreen; clipboard-write");
+    // The passkey page runs in this frame. Its origin is named because the
+    // default ('src') means nothing for a frame loaded by a form post.
+    frame.setAttribute("allow",
+      "fullscreen; clipboard-write; publickey-credentials-get " + originOf(tunnelURL));
     frame.setAttribute("referrerpolicy", "no-referrer");
     this.frameWrap.appendChild(frame);
     this.frame = frame;

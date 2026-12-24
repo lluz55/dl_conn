@@ -114,7 +114,8 @@ func (h *AuthHandler) HandleAuth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if ok, reason := h.tokens.ConsumeWithReason(token); !ok {
+	pubKey, reason := h.tokens.Redeem(token)
+	if reason != ConsumeOK {
 		// Only failures are charged (see failureThrottle): a valid token is
 		// redeemed even while someone else floods this endpoint — behind a
 		// front that hides the client address they all share one bucket.
@@ -152,7 +153,7 @@ func (h *AuthHandler) HandleAuth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sessionID := h.sessions.CreateSession(r)
+	sessionID := h.sessions.CreateSessionFor(r, pubKey)
 	if h.sessions.EmbedRedemption(r) {
 		h.sessions.SetEmbedCookie(w, sessionID)
 	} else {
@@ -263,6 +264,12 @@ func postCredentials(r *http.Request) (token, redirect string, err error) {
 // navigation, a JSON body for a fetch(). reuse is true when the caller
 // already had a valid session and no new token was spent.
 func (h *AuthHandler) issue(w http.ResponseWriter, r *http.Request, redirectParam string, reuse bool) {
+	// A reused session already passed the passkey check; a new one is sent to
+	// it unless the destination is exempt.
+	target := SafeRedirect(redirectParam)
+	if !reuse {
+		target = h.sessions.LoginTarget(redirectParam)
+	}
 	// A real browser navigation (GET, HEAD, or a top-level form POST) gets a
 	// redirect; the only other POST caller is a fetch() that needs the target
 	// as JSON because following a 302 would hand it the SPA shell. 303 on the
@@ -271,17 +278,16 @@ func (h *AuthHandler) issue(w http.ResponseWriter, r *http.Request, redirectPara
 	// origin can establish a session in modern Chrome.
 	if r.Method == http.MethodGet || r.Method == http.MethodHead {
 		markDeprecatedGet(w)
-		http.Redirect(w, r, SafeRedirect(redirectParam), http.StatusFound)
+		http.Redirect(w, r, target, http.StatusFound)
 		return
 	}
 	// A redemption into an embedded frame is a navigation of that frame and
 	// follows the same 303; only the cookie it carries differs.
 	if IsFormSubmission(r) || h.sessions.EmbedRedemption(r) {
 		w.Header().Set("Cache-Control", "no-store")
-		http.Redirect(w, r, SafeRedirect(redirectParam), http.StatusSeeOther)
+		http.Redirect(w, r, target, http.StatusSeeOther)
 		return
 	}
-	target := SafeRedirect(redirectParam)
 	w.Header().Set("Content-Type", "application/json")
 	if reuse {
 		w.Header().Set("X-Dl-Conn-Session", "reused")

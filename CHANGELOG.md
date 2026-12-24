@@ -11,6 +11,13 @@ arquivo não é lido por nenhum código.
 
 ### Segurança
 
+- **Passkey depois do login Nostr** (`auth.passkey`, desligada por padrão):
+  cadastro por link de uso único gerado no host, códigos de recuperação,
+  nova confirmação para serviços sensíveis e prefixos isentos para clientes
+  sem WebAuthn. Novos comandos: `dl_conn passkey enroll|list|revoke|recovery`.
+- **Sessões com prazo máximo** (`auth.sessionMaxAge`, 12 h) e encerradas no
+  reload quando o npub sai da allowlist.
+
 - **Serviços acessíveis sem login por caminhos terminados em `.webmanifest`:**
   a isenção de sessão para manifests de PWA valia para qualquer rota, método e
   WebSocket. Agora todo caminho de serviço exige sessão, e o proxy marca o link

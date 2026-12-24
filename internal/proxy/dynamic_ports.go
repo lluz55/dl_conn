@@ -38,7 +38,22 @@ func NewDynamicPortProxy(sessions *auth.SessionManager, listenPort int, deniedPo
 }
 
 func (p *DynamicPortProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if p.sessions == nil || !p.sessions.ValidateSession(r) {
+	verdict := auth.Denied
+	if p.sessions != nil {
+		// Always the strictest level: a port reaches any loopback service,
+		// including the ones configured as sensitive.
+		verdict = p.sessions.Authorize(r, auth.NeedRecent)
+	}
+	switch verdict {
+	case auth.Granted:
+	case auth.PasskeyNeeded:
+		if auth.IsDocumentNavigation(r) {
+			auth.RedirectToPasskey(w, r)
+			return
+		}
+		auth.WritePasskeyRequired(w)
+		return
+	default:
 		writeDynamicPortError(w, http.StatusForbidden, "forbidden: authenticate at /auth")
 		return
 	}

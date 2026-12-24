@@ -68,7 +68,8 @@ func (h *Handler) reject(reason string) {
 
 // TokenIssuer generates one-time auth tokens.
 type TokenIssuer interface {
-	Issue() (string, time.Duration, error)
+	// IssueFor mints a token for the requesting pubkey (hex).
+	IssueFor(pubKey string) (string, time.Duration, error)
 }
 
 // NewHandler creates a Nostr request handler.
@@ -194,7 +195,7 @@ func (h *Handler) processEvent(ctx context.Context, evt *nostr.Event) {
 		h.probeAllFn(probeCtx)
 	}
 
-	token, ttl, err := h.tokenIssuer.Issue()
+	token, ttl, err := h.tokenIssuer.IssueFor(senderPubHex)
 	if err != nil {
 		h.reject("issuing token: " + err.Error())
 		return

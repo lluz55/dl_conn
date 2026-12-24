@@ -6,6 +6,11 @@ type: log
 
 ## 2026-12-24
 
+- **Passkey exigida depois do login Nostr (opt-in).** Ver
+  [security.md](concepts/security.md#passkey-depois-do-login-nostr-authpasskey).
+  Alternativa descartada: OAuth do GitHub, que não pede 2FA a cada login e
+  dividiria a conta com quem hospeda o launcher.
+
 - **Desvio de autenticação por `.webmanifest` fechado.** A isenção criada em
   `fa274af` deixava qualquer requisição com esse sufixo chegar aos serviços sem
   sessão. Ver item 15 de [security.md](concepts/security.md#hardening-de-borda).

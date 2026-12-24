@@ -73,6 +73,20 @@ auth:
   # Time-to-live for authenticated browser sessions.
   sessionTTL: "4h"
 
+  # Absolute session lifetime, however active the session is.
+  sessionMaxAge: "12h"
+
+  # Require a passkey (WebAuthn) after the Nostr login. Needs a fixed
+  # tunnel.publicURL, because passkeys are bound to the hostname. Register the
+  # first one on the host with: dl_conn passkey enroll --npub <npub>
+  # passkey:
+  #   required: true
+  #   # Opened by the Nostr login alone, for clients without WebAuthn.
+  #   exemptPrefixes: ["/store"]
+  #   # Ask again after sensitiveIdle without use. /local/ always does.
+  #   sensitivePrefixes: ["/zellij", "/dsh"]
+  #   sensitiveIdle: "30m"
+
   # Ceiling on how fast one client address may reach /auth, where a token is
   # consumed and a session is minted. Without it, /auth is a token-guessing
   # oracle anyone who can reach the tunnel can hammer.

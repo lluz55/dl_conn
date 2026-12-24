@@ -205,6 +205,11 @@ type DynamicPortsConfig struct {
 type AuthConfig struct {
 	TokenTTL   time.Duration `mapstructure:"tokenTTL"`
 	SessionTTL time.Duration `mapstructure:"sessionTTL"`
+	// SessionMaxAge is a session's absolute lifetime: past it the user logs
+	// in again however active the session is. SessionTTL is the idle limit.
+	SessionMaxAge time.Duration `mapstructure:"sessionMaxAge"`
+	// Passkey adds a WebAuthn check on top of the Nostr login.
+	Passkey PasskeyConfig `mapstructure:"passkey"`
 	// RateLimitPerSec and RateLimitBurst bound how fast a single client
 	// address may hit /auth. Redeeming a token mints a session and mutates
 	// the in-memory session map; without a ceiling, anyone who can reach the
@@ -243,6 +248,47 @@ type AuthConfig struct {
 	// step-up proof. Empty (the default) keeps every route protected by the
 	// session alone, which is today's behavior.
 	StepUpProtected []string `mapstructure:"stepUpProtected"`
+}
+
+// PasskeyConfig controls the passkey required after the Nostr login. A login
+// without one opens only ExemptPrefixes.
+type PasskeyConfig struct {
+	Required bool `mapstructure:"required"`
+	// File holds the registered passkeys. Default: passkeys.json next to the
+	// config file.
+	File string `mapstructure:"file"`
+	// ExemptPrefixes are service prefixes the Nostr login opens by itself,
+	// for clients that cannot do WebAuthn (a native app, an agent).
+	ExemptPrefixes []string `mapstructure:"exemptPrefixes"`
+	// SensitivePrefixes are service prefixes that ask for the passkey again
+	// after SensitiveIdle without use. /local/ is always one.
+	SensitivePrefixes []string      `mapstructure:"sensitivePrefixes"`
+	SensitiveIdle     time.Duration `mapstructure:"sensitiveIdle"`
+}
+
+// PathFor returns the passkey file, given the config file's path.
+func (p PasskeyConfig) PathFor(configPath string) string {
+	if p.File != "" {
+		return p.File
+	}
+	return filepath.Join(filepath.Dir(configPath), "passkeys.json")
+}
+
+func (p PasskeyConfig) validate(publicURL string) error {
+	if !p.Required {
+		return nil
+	}
+	// A passkey is bound to the hostname it was created on, so a hostname
+	// that changes on every restart would lock everyone out.
+	if publicURL == "" {
+		return errors.New("auth.passkey.required needs a fixed tunnel.publicURL (tunnel.mode: named or external)")
+	}
+	for _, prefix := range append(append([]string{}, p.ExemptPrefixes...), p.SensitivePrefixes...) {
+		if len(prefix) < 2 || prefix[0] != '/' || strings.HasSuffix(prefix, "/") {
+			return fmt.Errorf("auth.passkey prefixes must look like \"/store\" (leading slash, no trailing slash): %q", prefix)
+		}
+	}
+	return nil
 }
 
 // LogsIPs reports whether client addresses are anonymized in the daemon log.
@@ -339,6 +385,9 @@ func LoadWithServicesDir(configPath, servicesDirOverride string) (*Config, error
 	v.SetDefault("dynamicPorts.deniedPorts", []int{22})
 	v.SetDefault("auth.tokenTTL", "120s")
 	v.SetDefault("auth.sessionTTL", "4h")
+	v.SetDefault("auth.sessionMaxAge", "12h")
+	v.SetDefault("auth.passkey.required", false)
+	v.SetDefault("auth.passkey.sensitiveIdle", "30m")
 	v.SetDefault("auth.rateLimitPerSec", 10.0)
 	v.SetDefault("auth.rateLimitBurst", 20)
 	v.SetDefault("auth.partitionedCookies", false)
@@ -398,6 +447,12 @@ func parseDurations(cfg *Config) error {
 	}
 	if cfg.Auth.SessionTTL == 0 {
 		cfg.Auth.SessionTTL = 4 * time.Hour
+	}
+	if cfg.Auth.SessionMaxAge <= 0 {
+		cfg.Auth.SessionMaxAge = 12 * time.Hour
+	}
+	if cfg.Auth.Passkey.SensitiveIdle <= 0 {
+		cfg.Auth.Passkey.SensitiveIdle = 30 * time.Minute
 	}
 	if cfg.Auth.RateLimitPerSec <= 0 {
 		cfg.Auth.RateLimitPerSec = 10
@@ -462,6 +517,10 @@ func (c *Config) Validate() error {
 
 	if c.Auth.EmbedOrigin != "" && !isHTTPSOrigin(c.Auth.EmbedOrigin) {
 		return fmt.Errorf("auth.embedOrigin must be an https origin with no path, e.g. https://user.github.io: %q", c.Auth.EmbedOrigin)
+	}
+
+	if err := c.Auth.Passkey.validate(c.Tunnel.PublicURL); err != nil {
+		return err
 	}
 
 	for _, s := range c.Services {

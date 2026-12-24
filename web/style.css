@@ -2960,3 +2960,26 @@ body.embed-open { overflow: hidden; }
 @media (min-width: 1024px) {
   .status-rail { margin-inline: 0; }
 }
+
+/* Passkey page (/auth/passkey/, served by the daemon) */
+.passkey-page {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: var(--gap-md);
+}
+.passkey-card {
+  width: min(100%, 26rem);
+  display: grid;
+  gap: var(--gap-md);
+}
+.passkey-title { margin: 0; font-size: var(--fs-xl); }
+.passkey-codes {
+  margin: 0;
+  padding: var(--gap-md);
+  font-family: var(--font-mono);
+  font-size: var(--fs-md);
+  background: var(--color-surface-2);
+  border-radius: var(--radius-input);
+  user-select: all;
+}

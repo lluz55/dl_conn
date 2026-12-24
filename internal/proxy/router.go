@@ -295,7 +295,24 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// catch-all route answers any of them, so a suffix says nothing about what
 	// the request reaches. Web app manifests, which browsers fetch without
 	// credentials by default, are handled by credentialManifestLinks.
-	if rt.sessions == nil || !rt.sessions.ValidateSession(r) {
+	//
+	// How much of a session depends on the service the request resolves to,
+	// not on the path as typed: a root-absolute "/api/…" is attributed by
+	// Referer or cookie, both chosen by the caller.
+	svc := rt.matchService(r)
+	verdict := auth.Denied
+	if rt.sessions != nil {
+		verdict = rt.sessions.Authorize(r, rt.needFor(svc))
+	}
+	if verdict == auth.PasskeyNeeded {
+		if rt.isPageNavigation(r) {
+			auth.RedirectToPasskey(w, r)
+			return
+		}
+		auth.WritePasskeyRequired(w)
+		return
+	}
+	if verdict != auth.Granted {
 		log.Printf("auth denied: path=%q remote=%s reason=missing or invalid session",
 			r.URL.Path, rt.clientIPForLog(r))
 		// A person opening a stale link (expired session, bookmarked
@@ -320,7 +337,6 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Route to service based on prefix
-	svc := rt.matchService(r)
 	if svc == nil {
 		log.Printf("route not found: path=%q remote=%s reason=no configured service prefix matches",
 			r.URL.Path, rt.clientIPForLog(r))
@@ -358,6 +374,26 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	proxy.ServeHTTP(w, r)
+}
+
+// needFor returns the access level a matched service requires. A service
+// sharing its backend with a sensitive one (a hidden "/api" route next to its
+// visible prefix) is as sensitive as that one.
+func (rt *Router) needFor(svc *config.ServiceConfig) auth.Need {
+	if svc == nil {
+		return auth.NeedVerified
+	}
+	need := rt.sessions.NeedFor(svc.Prefix)
+	rt.mu.RLock()
+	defer rt.mu.RUnlock()
+	for i := range rt.services {
+		if rt.services[i].Target == svc.Target {
+			if n := rt.sessions.NeedFor(rt.services[i].Prefix); n > need && n == auth.NeedRecent {
+				need = n
+			}
+		}
+	}
+	return need
 }
 
 const maxLaunchURLBytes = 4096

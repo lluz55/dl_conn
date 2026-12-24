@@ -22,6 +22,7 @@ import (
 	"dl_conn/internal/health"
 	"dl_conn/internal/metrics"
 	"dl_conn/internal/nostr"
+	"dl_conn/internal/passkey"
 	"dl_conn/internal/proxy"
 	"dl_conn/internal/sensors"
 	"dl_conn/internal/store"
@@ -143,7 +144,10 @@ func run(cmd *cobra.Command, _ []string) error {
 		AnonymizeLogs: cfg.Auth.LogsIPs(),
 		Partitioned:   cfg.Auth.PartitionedCookies,
 		EmbedOrigin:   cfg.Auth.EmbedOrigin,
+		MaxAge:        cfg.Auth.SessionMaxAge,
+		Passkey:       passkeyPolicy(cfg.Auth.Passkey),
 	})
+	passkeys := passkey.NewStore(cfg.Auth.Passkey.PathFor(configPath))
 	if cfg.Auth.EmbedOrigin != "" {
 		log.Printf("embedding enabled: proxied services may be framed by %s", cfg.Auth.EmbedOrigin)
 	}
@@ -387,6 +391,15 @@ func run(cmd *cobra.Command, _ []string) error {
 		} else {
 			log.Printf("Allowlist reloaded: %d authorized npubs (including host)", client.AuthorizedCount())
 		}
+		users, err := passkeys.Users()
+		if err != nil {
+			log.Printf("reload passkeys failed: %v", err)
+		}
+		if n := sessionMgr.Prune(func(s auth.Session) bool {
+			return keepSession(s, client.IsAuthorized, users)
+		}); n > 0 {
+			log.Printf("Ended %d sessions whose npub or passkey was removed", n)
+		}
 		router.UpdateServices(newCfg.Services)
 		visible, infos := buildServiceInfos(newCfg.Services)
 		monitor.UpdateServices(visible)
@@ -499,6 +512,9 @@ func run(cmd *cobra.Command, _ []string) error {
 	// Auth endpoints
 	mux.HandleFunc("/auth", authHandler.HandleAuth)
 	mux.HandleFunc("/auth/logout", authHandler.HandleLogout)
+	if err := mountPasskeys(mux, cfg, passkeys, sessionMgr); err != nil {
+		return fmt.Errorf("setting up passkeys: %w", err)
+	}
 	mux.Handle("/_static/", http.StripPrefix("/_static/", fs))
 
 	// Step-up proof endpoint. Registered unconditionally: minting a proof is

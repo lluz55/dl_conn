@@ -6,7 +6,7 @@ buildGoModule {
 
   src = ./.;
   subPackages = [ "cmd/dl_conn" ];
-  vendorHash = "sha256-ZmYOkqjJSWQB035+inDuDpiwo6C3ZyQyFJH2aqDfqAg=";
+  vendorHash = "sha256-BICcTyHS14G+04+faB1TG8aZVH3WMI+cPa5EeZ/xqI8=";
 
   nativeBuildInputs = [ cloudflared makeWrapper ];
 
