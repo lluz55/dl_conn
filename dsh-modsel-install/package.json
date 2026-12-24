@@ -1,0 +1,22 @@
+{
+  "name": "@dl/modsel",
+  "version": "1.0.0",
+  "description": "Persistent model-selection modal override: grouped providers with drill-down filter and green Free badge.",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "client": {
+      "inject": [],
+      "platform": "web"
+    }
+  },
+  "peerDependencies": {
+    "react": "^18.2.0",
+    "@deepseek-ai/cordis": "^4.0.1"
+  }
+}
