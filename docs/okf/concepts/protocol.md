@@ -4,6 +4,9 @@ type: protocol
 
 # Protocolo de payload (sinalização Nostr)
 
+> Este protocolo (DM kind 4) é o **legado** por npub (`auth.legacyNpubs`,
+> LEGACY-NPUB). Seu formato não mudou. Aparelhos pareados usam o dl-link v1.
+
 ## O que é
 
 A sinalização entre o cliente web e o daemon `dl_conn` trafega como **DM NIP-44**
@@ -34,6 +37,23 @@ type ResponsePayload struct {
 Constantes e regras exatas (kinds Nostr usados, tags, modelo de auto-cifra NIP-44,
 limites de tamanho) vivem em `internal/nostr/client.go` / `handler.go` /
 `crypto.go` — **consulte o código antes de mudar o formato**.
+
+## dl-link v1 (aparelhos pareados)
+
+Norma: `spec/LINK.md` do `dl_framework_nostr`. HTTP na própria origem
+(`/v1/*`, `/auth`) com `X-Nostr-Auth`; nos relays, envelopes kind 1059 com
+evento interno 1450, cifrados em NIP-44. Rotas próprias do `dl_conn`:
+
+| Rota | Quem | Resposta |
+|------|------|----------|
+| `GET /api/link/info` | público | `{legacy, pubkey}` |
+| `GET /api/link/overview` | assinado | `{tunnel_url, services, host_telemetry}` |
+| `POST /api/link/qr` | assinado | `{rows}` do QR de um convite |
+| `POST /api/link/invite/cancel` | assinado | invalida o código |
+
+Sem relays configurados valem a lista padrão do dl-link, com quatro ativos;
+o cliente antigo (kind 4) usa a lista inteira. Relays configurados são usados
+exatamente.
 
 ## Regras de confiança
 

@@ -364,3 +364,26 @@ Formatos aceitos em cada arquivo drop-in:
   ```
 
 
+
+## Aparelhos pareados (dl-link)
+
+```bash
+dl_conn pair --name "celular" --config /caminho/config.yaml   # código, link e QR (10 min)
+dl_conn pair --ttl 24h ...                                    # validade maior
+dl_conn devices list ...
+dl_conn devices rename <id> "novo nome" ...
+dl_conn devices revoke <id> ...                               # corta o acesso em até 1 s
+```
+
+A CLI usa a mesma chave (`--nsec-file` ou `nostr.nsecFile`) e o mesmo diretório
+de estado do daemon (`--state-dir`, `link.stateDir`, `$STATE_DIRECTORY` ou a
+pasta do config). No NixOS o módulo instala `dl-conn-ctl` (com `sudo`), que já
+passa config, chave e estado.
+
+O estado fica em `link.json` (0600). Apagá-lo desconecta todos os aparelhos.
+
+Relays com rede restrita: `link.typedCodeRelays` troca onde o convite do código
+digitado é publicado. Outros endereços do daemon (proxy próprio) vão em
+`link.urls`; sites estáticos que usam a API assinada, em `link.webOrigins`.
+
+Atualização a partir do login por nsec: [migracao-dl-link.md](migracao-dl-link.md).

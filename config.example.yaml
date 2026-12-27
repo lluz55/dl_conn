@@ -8,7 +8,8 @@ nostr:
   # nsec: "nsec1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
   nsecFile: "/run/secrets/nostr/dl-conn-key"
 
-  # Relays used for decentralized signaling and DMs.
+  # Relays used for pairing and signaling. Remove the whole list to use the
+  # dl-link default list (four active).
   relays:
     - "wss://relay.damus.io"
     - "wss://nos.lol"
@@ -16,6 +17,8 @@ nostr:
     - "wss://relay.primal.net"
     - "wss://nostr.mom"
 
+  # LEGACY-NPUB: the old login. Devices are paired with "dl_conn pair" instead;
+  # once they all are, remove the list and set auth.legacyNpubs to false.
   # Public keys (npub) authorized to request and receive tunnel access.
   # To add one while the daemon is running, without a restart, use:
   #   dl_conn npubs add npub1... --config /path/to/this/file.yaml
@@ -70,8 +73,14 @@ auth:
   # Time-to-live for single-use authentication tokens.
   tokenTTL: "120s"
 
-  # Time-to-live for authenticated browser sessions.
+  # Idle limit of a browser session (at most 4h).
   sessionTTL: "4h"
+  # Absolute lifetime of a session, however busy (at most 24h).
+  # sessionMaxAge: "24h"
+
+  # Keep the npub handshake and its one-time tokens (LEGACY-NPUB). Default:
+  # true while nostr.authorizedNpubs is not empty.
+  # legacyNpubs: false
 
   # Ceiling on how fast one client address may reach /auth, where a token is
   # consumed and a session is minted. Without it, /auth is a token-guessing
@@ -95,6 +104,21 @@ auth:
   # Empty — the default — keeps today's behavior: the session alone.
   # stepUpProtected:
   #   - /api/host/telemetry
+
+# Paired devices (dl-link). Everything here is optional.
+# link:
+#   # Where link.json is kept (default: $STATE_DIRECTORY or this file's folder).
+#   stateDir: "/var/lib/dl-conn"
+#   # Other public addresses of this daemon, besides the tunnel.
+#   urls:
+#     - "https://dl.example.com"
+#   # Static copies of the page allowed to call the signed API.
+#   webOrigins:
+#     - "https://lluz55.github.io"
+#   # Where the invite of a typed code is published (default: the configured
+#   # and the default relays).
+#   typedCodeRelays:
+#     - "wss://relay.example.com"
 
 # Drop-in directory for modular service definitions (*.yaml / *.yml).
 # Defaults to <configDir>/services.d if that directory exists.

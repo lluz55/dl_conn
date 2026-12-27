@@ -9,6 +9,27 @@ arquivo não é lido por nenhum código.
 
 ## [Não publicado]
 
+### Adicionado
+
+- **Aparelhos pareados (dl-link v1):** `dl_conn pair` e `dl_conn devices`, telas
+  "Conectar aparelho" e "Aparelhos", pareamento por QR, link ou código digitado.
+  A página gera a própria chave; não pede nsec.
+- `dl_conn npubs remove <npub>`.
+- Opções `auth.legacyNpubs`, `auth.sessionMaxAge`, `link.*` e `--state-dir`;
+  no módulo NixOS, `stateDir` e `legacyNpubs`.
+
+### Alterado
+
+- Sessões: no máximo 4 h ociosas e 24 h no total (antes `sessionTTL` podia ser
+  maior e não havia teto).
+- Sem `nostr.relays`, a lista padrão passa a ser a do dl-link.
+- `authorizedNpubs` deixou de ser obrigatório.
+
+### Segurança
+
+- **Remover o acesso agora encerra a sessão**, inclusive WebSockets e downloads
+  em andamento (aparelho removido, npub removido, logout ou teto de 24 h).
+
 ### Corrigido
 
 - **Frontend antigo preso no navegador após deploy:** os arquivos do

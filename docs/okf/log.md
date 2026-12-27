@@ -6,6 +6,11 @@ type: log
 
 ## 2026-12-27
 
+- **Aparelhos pareados (dl-link v1).** Pareamento por QR/código no lugar de
+  npubs no YAML, sessão `__Host-dl_session` limitada e encerrada na remoção,
+  página sem nsec; npubs viram legado opcional. Ver
+  [security.md](concepts/security.md#aparelhos-pareados-dl-link-v1) e
+  [migracao-dl-link.md](../migracao-dl-link.md).
 - **Título editável e visão em grade nos Interruptores.** O título é só de
   exibição, por id, guardado no SQLite do daemon (vale em todo navegador); o
   zigbee2mqtt não é renomeado. Ver

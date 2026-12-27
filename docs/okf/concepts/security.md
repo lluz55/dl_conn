@@ -19,6 +19,9 @@ plano no disco. NIP-46 é recomendado também em desktop/servidor.
 
 ## Cofre do SPA: PIN e biometria (PRF)
 
+Vale só para o **login antigo** (LEGACY-NPUB). Um aparelho pareado não tem
+nsec: ver [Aparelhos pareados](#aparelhos-pareados-dl-link-v1).
+
 O cofre local em `web/js/crypto_vault.js` cifra a chave privada com
 AES-256-GCM. A biometria adiciona um sidecar ao cofre por PIN:
 
@@ -275,9 +278,11 @@ Nenhum deles altera o protocolo Nostr.
 14. **Log de acesso segue `auth.logIPs`.** A linha `GET /… remote=` passa pelo
     mesmo `IPForLog` das decisões de auth, em vez de gravar o `RemoteAddr` cru.
 
-**Pendentes (recomendados, não implementados):** prefixo `__Host-` no cookie
-de sessão (impede *cookie tossing* com `Domain=tailXXXX.ts.net` por um nó
-irmão; renomear derruba todas as sessões uma vez); a SPA servida pela própria
+O cookie da sessão de aparelho tem o prefixo `__Host-` (um nó irmão não o
+grava com `Domain=tailXXXX.ts.net`); o legado `dl_conn_session` continua sem
+ele até ser desligado.
+
+**Pendentes (recomendados, não implementados):** a SPA servida pela própria
 origem do túnel compartilha origem com todo serviço proxied, então um XSS em
 qualquer backend lê o cofre do `localStorage` (PIN curto + PBKDF2 cai por
 força bruta offline) e pode alcançar a SPA aberta via `window.open` — usar a
@@ -432,9 +437,10 @@ sensíveis, `auth.stepUpProtected` acrescenta uma segunda prova, de vida curta:
 
 O token de descoberta sozinho não aciona nada. O CORS responde `*` sem
 `Allow-Credentials`: outra origem só entra apresentando a própria credencial.
-`auth.stepUpProtected` não cobre esta rota. Remover um npub da allowlist não
-revoga chaves já emitidas, assim como não revoga sessões; reiniciar o daemon
-revoga ambas. O comando é um estado absoluto (`on: true|false`), nunca um
+`auth.stepUpProtected` não cobre esta rota. Remover um npub com
+`dl_conn npubs remove` (ou editando a lista e recarregando) revoga as chaves,
+tokens e sessões dele; reiniciar o daemon revoga tudo. Um aparelho pareado não
+usa chave: assina cada pedido. O comando é um estado absoluto (`on: true|false`), nunca um
 "alternar", para uma repetição não desfazer a anterior, e cada acionamento vai
 para o log.
 
@@ -452,6 +458,54 @@ chega ao zigbee2mqtt.
 
 O daemon fala com o WebSocket do próprio zigbee2mqtt, então não guarda
 credencial MQTT.
+
+## Aparelhos pareados (dl-link v1)
+
+O acesso é de **aparelhos**, não de npubs digitados no YAML. A norma é
+`spec/LINK.md` do `dl_framework_nostr`; o `dl_conn` usa o app `dlconn` e a
+biblioteca `linkserver` (`internal/devicelink`). A chave de servidor é a própria
+chave do daemon, e `link.json` (diretório de estado, 0600) guarda aparelhos,
+códigos (só o hash), tickets e sessões.
+
+- **Parear:** `dl_conn pair`, ou "Adicionar aparelho" em um aparelho já
+  pareado. Código de uso único (10 min, no máximo 24 h). Todo aparelho pareado
+  convida e gerencia. A página gera a chave sozinha e a guarda no IndexedDB,
+  cifrada por uma chave AES não exportável; **não há nsec na página**.
+- **Pedidos assinados:** `X-Nostr-Auth` (NIP-98), janela de ±60 s, sem repetição.
+  Vale nas rotas `/v1/*` e na API do próprio daemon (`/api/*`); **nunca** abre um
+  serviço: para isso só o cookie de sessão.
+- **Sessão:** `POST /v1/session` assinado devolve um ticket de 120 s, gasto em
+  `POST /auth`, que responde 303 com `__Host-dl_session`. Dentro do iframe do
+  `embedOrigin`, o cookie é o `dl_conn_embed`, com as regras do modo embutido.
+- **Limites:** 4 h de ociosidade (`auth.sessionTTL`) e 24 h no total
+  (`auth.sessionMaxAge`). A configuração só reduz. A sessão continua presa ao
+  endereço do cliente e morre quando o daemon reinicia.
+- **Remoção:** encerra na hora as sessões, os WebSockets e os downloads em
+  andamento do aparelho (`SessionManager.Guard`); pela linha de comando, em até
+  1 s. Um WebSocket aberto também cai quando a sessão vence ou é encerrada.
+- **Nada disso chega ao backend:** `credentials.go` remove `__Host-dl_session`,
+  `X-Nostr-Auth` e um `Authorization: Bearer` que seja sessão do daemon (mesmo
+  com `forwardAuthorization`), e um backend não consegue gravar o cookie.
+- **Precedência de `/v1`:** `/auth` é sempre do daemon. Nas rotas exatas do
+  dl-link, um pedido assinado (ou o preflight de uma origem listada) é do
+  daemon; sem assinatura, um serviço configurado que reivindique o caminho vence.
+  Fora dessas rotas nada muda.
+- **CORS:** só as origens de `link.webOrigins` e `auth.embedOrigin`, sem
+  `Allow-Credentials`. A telemetria e os interruptores mantêm o CORS que já
+  tinham, que continua exigindo credencial própria.
+
+### Acesso antigo por npub (`auth.legacyNpubs`, marcado LEGACY-NPUB)
+
+A allowlist, o handshake por DM kind 4 (formato inalterado, o `dl_store` depende
+dele) e os tokens de uso único continuam enquanto `auth.legacyNpubs` for
+verdadeiro. Sem a chave no YAML, é verdadeiro quando `authorizedNpubs` não está
+vazio, e o daemon avisa no log. Desligado, DMs são descartadas em silêncio e
+tokens são recusados. Essas sessões têm o mesmo teto de 24 h, e remover o npub
+encerra as dele.
+
+**Limite conhecido:** a chave do aparelho fica ao alcance de um script que rode
+na mesma origem (um XSS na página poderia usá-la, não exportá-la). Os serviços
+proxiados dividem a origem do daemon e são confiáveis por premissa, como antes.
 
 ## Ciclo de vida da chave
 
@@ -472,6 +526,8 @@ segurar a chave depois do uso", não "a chave não pode ser lida de
 
 ## Onde isso vive no código
 
+- `internal/devicelink/` (dl-link: rotas, sessões, lado Nostr), `internal/auth/ticket.go`,
+  `web/js/device_link.js`, `web/js/device_ui.js`
 - `internal/auth/ratelimit.go`, `internal/auth/logip.go`,
   `internal/auth/stepup.go`, `internal/auth/handler.go`,
   `internal/auth/login_redirect.go`, `internal/auth/session.go`,

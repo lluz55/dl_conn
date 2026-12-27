@@ -44,6 +44,19 @@ de fora para dentro:
 - **Troca de transporte isolada:** a sinalização Nostr fica em `internal/nostr`;
   trocar o mecanismo de descoberta não mexe no proxy nem no SPA.
 
+## Aparelhos pareados (dl-link v1)
+
+`internal/devicelink` liga o daemon à biblioteca `linkserver`: monta `/v1/*` à
+frente do mux (sem registrar `/v1`, para não colidir com serviços), guarda o
+estado em `link.json` e ouve nos relays os envelopes kind 1059/1450
+(`pair.request`, `pair.result`, `device.revoked`, `server.address`, convite de
+código digitado). A CLI (`pair`, `devices`) grava o mesmo arquivo; o daemon o
+relê a cada segundo. Detalhes em [security.md](security.md#aparelhos-pareados-dl-link-v1).
+
+Servida pelo daemon, a página fala só HTTPS com a própria origem. A cópia
+estática (GitHub Pages) acha o daemon pelos relays e precisa estar em
+`link.webOrigins` (ou ser o `auth.embedOrigin`).
+
 ## Onde isso vive no código
 
 `cmd/dl_conn` (bootstrap do servidor) e `internal/{proxy,auth,nostr,tunnel,

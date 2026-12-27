@@ -1,4 +1,3 @@
-; modo `external` (Tailscale Funnel, TLS terminando no host)| [named-tunnel.md](concepts/named-tunnel.md) | `architecture-decision` | Modo `tunnel.mode: named`: Cloudflare Tunnel gerenciado remotamente com hostname fixo, token via SOPS/`LoadCredential`, provisionamento pela API |
 ---
 type: index
 ---
@@ -34,6 +33,7 @@ Para a especificação-fonte completa, ver [SPEC.md](/SPEC.md).
 | [host-telemetry.md](concepts/host-telemetry.md) | `architecture-decision` | Telemetria do host: coleta via /sys /proc, persistência SQLite, exposição via /api/host/telemetry e opcionalmente via Nostr |
 | [tasks.md](concepts/tasks.md) | `process` | Rastreamento de trabalho pendente em dois níveis: `TODO(fase-N)`/`"Fase N"` no código + arquivos por fase em [`tasks/`](tasks/index.md) |
 | [scaffolding.md](concepts/scaffolding.md) | `process` | Automação orientada a agente: geradores determinísticos (tela, feature de dados, conceito OKF, chave i18n) + `verify.sh` (gate de conclusão que espelha o CI) — caminho preferencial em vez de escrever/checar à mão |
+| [named-tunnel.md](concepts/named-tunnel.md) | `architecture-decision` | Modo `tunnel.mode: named`: Cloudflare Tunnel gerenciado remotamente com hostname fixo, token via SOPS/`LoadCredential`, provisionamento pela API |
 
 ## Tarefas por fase
 
