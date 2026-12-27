@@ -4,6 +4,7 @@ go 1.26.5
 
 require (
 	github.com/gorilla/websocket v1.5.0
+	github.com/lluz55/dl_framework_nostr v0.0.0
 	github.com/mdp/qrterminal/v3 v3.2.1
 	github.com/nbd-wtf/go-nostr v0.52.3
 	github.com/prometheus/client_golang v1.23.2
@@ -12,6 +13,7 @@ require (
 	golang.org/x/time v0.16.0
 	gopkg.in/yaml.v3 v3.0.1
 	modernc.org/sqlite v1.39.0
+	rsc.io/qr v0.2.0
 )
 
 require (
@@ -69,5 +71,9 @@ require (
 	modernc.org/libc v1.66.3 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.11.0 // indirect
-	rsc.io/qr v0.2.0 // indirect
 )
+
+// TEMPORARY local dl-link library: swap for the published address once it has
+// one (docs/migracao-dl-link.md). Nix cannot see this path, so vendorHash in
+// dl-conn.nix is not yet valid with it.
+replace github.com/lluz55/dl_framework_nostr => /home/lluz/dev/dl_framewoek_nostr/server/go

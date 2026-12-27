@@ -6,6 +6,8 @@ buildGoModule {
 
   src = ./.;
   subPackages = [ "cmd/dl_conn" ];
+  # NOT VERIFIED with the dl-link library: go.mod replaces it with a local path
+  # that the sandbox cannot see (docs/migracao-dl-link.md).
   vendorHash = "sha256-ZmYOkqjJSWQB035+inDuDpiwo6C3ZyQyFJH2aqDfqAg=";
 
   nativeBuildInputs = [ cloudflared makeWrapper ];
