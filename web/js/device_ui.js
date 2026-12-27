@@ -25,6 +25,7 @@ const T = {
   removeAsk: (name) => "Remover “" + name + "”? Ele perde o acesso na hora.",
   validUntil: (when) => "Vale até " + when + ".",
   copied: "Link copiado.",
+  expired: "O código venceu. Gere outro.",
 };
 
 /** A first guess at what to call this device. */
@@ -66,6 +67,7 @@ export class DeviceUI {
     this.hooks = hooks;
     this.pendingInvite = null;
     this.invite = null;
+    this.expiry = null;
     this.self = "";
     this.$ = (id) => doc.getElementById(id);
     this.$("link-name").value = defaultName(doc.defaultView.navigator.userAgent);
@@ -126,10 +128,16 @@ export class DeviceUI {
     this.status(T.badLink);
   }
 
+  connected() {
+    this.status(T.connected);
+    this.$("btn-link-retry").classList.add("hidden");
+  }
+
   /** A lost connection keeps everything and offers to try again. */
   error(error) {
     this.status(describeError(error));
-    if (error && (error.kind === "network" || error.kind === "unauthorized" || !error.kind)) {
+    if (error && (error.kind === "network" || error.kind === "unauthorized" ||
+        error.kind === "rate_limited" || !error.kind)) {
       this.$("btn-link-retry").classList.remove("hidden");
     }
   }
@@ -220,6 +228,7 @@ export class DeviceUI {
 
   async addDevice() {
     const win = this.doc.defaultView;
+    this.clearInvite();
     try {
       this.invite = await this.link.invite(Number(this.$("device-ttl").value),
         win.location.origin + win.location.pathname);
@@ -233,6 +242,10 @@ export class DeviceUI {
       T.validUntil(new Date(this.invite.expiresAt * 1000).toLocaleString("pt-BR"));
     this.$("device-link").value = this.invite.link;
     this.$("device-invite").classList.remove("hidden");
+    this.expiry = win.setTimeout(() => {
+      this.clearInvite();
+      this.status(T.expired);
+    }, Math.max(0, this.invite.expiresAt * 1000 - Date.now()));
   }
 
   async copy() {
@@ -257,6 +270,8 @@ export class DeviceUI {
   }
 
   clearInvite() {
+    this.doc.defaultView.clearTimeout(this.expiry);
+    this.expiry = null;
     this.invite = null;
     this.$("device-invite").classList.add("hidden");
     this.$("device-link").value = "";

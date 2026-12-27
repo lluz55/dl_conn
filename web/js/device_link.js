@@ -234,18 +234,27 @@ export class DeviceLink {
 
   /**
    * Opens the browser session of the page's own origin, without navigating.
-   * The answer is a redirect that is not followed; it carries the cookie.
+   * The answer is a redirect that is not followed; it carries the cookie. Not
+   * following it hides its status, so only a refusal has one to read.
    */
   async openOwnSession() {
     if (this.isStatic) return false;
     const { ticket } = await this.ticket();
-    await this.fetchImpl(this.origin + "/auth", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ticket }),
-      credentials: "same-origin",
-      redirect: "manual",
-    });
+    let response;
+    try {
+      response = await this.fetchImpl(this.origin + "/auth", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ticket }),
+        credentials: "same-origin",
+        redirect: "manual",
+      });
+    } catch {
+      throw failure("network");
+    }
+    if (response.status === 401) throw failure("unauthorized");
+    if (response.status === 429) throw failure("rate_limited");
+    if (response.status >= 400) throw failure("network");
     return true;
   }
 }

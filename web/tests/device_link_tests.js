@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 
 import { DeviceLink, bootView, describeError, webLink } from "../js/device_link.js";
+import { DeviceUI } from "../js/device_ui.js";
 import { MemoryIdentityStore } from "../vendor/dl-link-0.2.0.mjs";
 
 const ORIGIN = "https://host.example";
@@ -19,6 +20,9 @@ function daemon() {
     state.calls.push({ url, method: init.method || "GET", headers: init.headers || {} });
     if (state.down) throw new TypeError("offline");
     if (pathname === "/api/link/info") return response(200, { legacy: false, pubkey: SERVER });
+    if (pathname === "/v1/session") return response(200, { ticket: "t".repeat(43), expires_at: 0 });
+    // What a browser shows of a redirect it does not follow has status 0.
+    if (pathname === "/auth") return { type: "opaqueredirect", ok: false, status: state.auth ?? 0 };
     if (pathname === "/v1/pair") {
       return response(200, {
         status: "accepted", server: { pubkey: SERVER, name: "dl_conn" },
@@ -39,6 +43,34 @@ function device(server, { hash = "", store = new MemoryIdentityStore() } = {}) {
     history, store,
     link: new DeviceLink({ location, history, isStatic: false, store, fetch: server.fetch }),
   };
+}
+
+/** Just enough of a document for DeviceUI. */
+function page() {
+  const elements = new Map();
+  const timers = new Map();
+  let lastTimer = 0;
+  const element = (id) => {
+    if (!elements.has(id)) {
+      const classes = new Set();
+      elements.set(id, {
+        value: "", textContent: "",
+        addEventListener() {},
+        getContext: () => ({ fillRect() {} }),
+        classList: {
+          add: (c) => classes.add(c), remove: (c) => classes.delete(c), contains: (c) => classes.has(c),
+        },
+      });
+    }
+    return elements.get(id);
+  };
+  const defaultView = {
+    navigator: { userAgent: "" },
+    location: { origin: ORIGIN, pathname: "/" },
+    setTimeout: (fn, delay) => { timers.set(++lastTimer, { fn, delay }); return lastTimer; },
+    clearTimeout: (id) => timers.delete(id),
+  };
+  return { doc: { getElementById: element, defaultView }, element, timers };
 }
 
 const tests = {
@@ -82,6 +114,39 @@ const tests = {
     assert.ok(await link.identity());
     server.down = false;
     assert.deepEqual(await link.overview(), { services: [] });
+  },
+
+  async "a refused session ticket is reported"() {
+    const server = daemon();
+    const { link } = device(server);
+    await link.pairCode(CODE, "test");
+    assert.equal(await link.openOwnSession(), true);
+    for (const [status, kind] of [[401, "unauthorized"], [429, "rate_limited"], [502, "network"]]) {
+      server.auth = status;
+      await assert.rejects(link.openOwnSession(), { kind });
+    }
+    assert.ok(await link.identity());
+  },
+
+  async "an expired invite leaves the screen"() {
+    const { doc, element, timers } = page();
+    const expiresAt = Math.floor(Date.now() / 1000) + 600;
+    const ui = new DeviceUI({
+      doc, hooks: {},
+      link: { invite: async () => ({ code: CODE, link: "https://t.example/#/pair?c=" + CODE, expiresAt, rows: ["1"] }) },
+    });
+    await ui.addDevice();
+    assert.equal(element("device-invite").classList.contains("hidden"), false);
+    assert.equal(timers.size, 1);
+    await ui.addDevice(); // a new code replaces the timer of the old one
+    assert.equal(timers.size, 1);
+    const [{ fn, delay }] = timers.values();
+    assert.ok(delay > 590_000 && delay <= 600_000);
+    fn();
+    assert.equal(element("device-invite").classList.contains("hidden"), true);
+    assert.equal(element("device-code").textContent, "");
+    assert.equal(element("device-link").value, "");
+    assert.match(element("link-status").textContent, /venceu/);
   },
 
   async "401 erases nothing"() {

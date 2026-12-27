@@ -2690,6 +2690,8 @@ import {
   const DEVICE_POLL_MS = 15000;
   let deviceLink = null;
   let deviceUI = null;
+  /** Why this page has no browser session, until "try again" opens one. */
+  let deviceSessionError = null;
   /** True while the page works as a paired device instead of the npub login. */
   let deviceActive = false;
   let devicePoll = null;
@@ -2703,7 +2705,7 @@ import {
       hooks: {
         paired: () => connectDevice(),
         legacy: () => { deviceUI.show("hidden"); showOldLogin(); },
-        retry: () => connectDevice(),
+        retry: () => retryDevice(legacy),
         scan: scanInvite,
       },
     });
@@ -2730,6 +2732,25 @@ import {
       deviceUI.error({ kind: "network" });
     }
     announcePendingReturn();
+  }
+
+  /** "Try again" and a declined link: only a paired page has what to reopen. */
+  async function retryDevice(legacy) {
+    let identity = null;
+    try {
+      identity = (await deviceLink.identity()) || (await deviceLink.resume());
+    } catch (error) {
+      showPairing(legacy);
+      deviceUI.error(error);
+      return;
+    }
+    if (identity) {
+      await connectDevice();
+      return;
+    }
+    const info = await deviceLink.loadInfo();
+    showPairing(info ? info.legacy : legacy);
+    if (!deviceLink.isStatic && !info) deviceUI.error({ kind: "network" });
   }
 
   function showOldLogin() {
@@ -2762,10 +2783,12 @@ import {
     setSessionStatus("Ativa", "ok");
     el.app.setAttribute("data-phase", "live");
     deviceUI.show("connected");
+    deviceSessionError = null;
     try {
       await deviceLink.openOwnSession();
       await deviceLink.listen({ onAddress: () => refreshDevice() });
     } catch (error) {
+      deviceSessionError = error;
       if (deviceActive) deviceUI.error(error);
     }
     if (!deviceActive) return;
@@ -2786,7 +2809,8 @@ import {
       return false;
     }
     if (!deviceActive) return false;
-    deviceUI.status("Conectado ao dl_conn.");
+    if (deviceSessionError) deviceUI.error(deviceSessionError);
+    else deviceUI.connected();
     state.tunnelURL = deviceLink.isStatic ? data.tunnel_url : window.location.origin;
     setTunnelStatus("Túnel: " + (data.tunnel_url || "conectado") +
       " · atualizado às " + new Date().toLocaleTimeString());
