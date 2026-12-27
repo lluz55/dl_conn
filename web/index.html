@@ -393,6 +393,83 @@
         </div>
       </section>
 
+      <!-- This page as a paired device (js/device_ui.js): connect, removed. -->
+      <section id="link-section" class="card hidden">
+        <div class="card-head">
+          <h2 id="link-title">Conectar aparelho</h2>
+          <div class="card-head-actions">
+            <button id="btn-collapse-link" class="btn-icon btn-collapse" aria-label="Recolher aparelho" data-tip-end data-tip="Recolher aparelho" aria-expanded="true" aria-controls="link-body">
+              <svg class="icon" aria-hidden="true"><use href="#i-chevron"></use></svg>
+            </button>
+          </div>
+        </div>
+        <div id="link-body" class="card-body link-body">
+          <p id="link-status" class="card-sub" role="status" aria-live="polite"></p>
+          <div id="link-connect" class="link-view hidden">
+            <label class="field">
+              <span class="field-label">Nome deste aparelho</span>
+              <input id="link-name" class="nsid-input" type="text" maxlength="40" autocomplete="off" />
+            </label>
+            <div class="link-actions">
+              <button id="btn-link-scan" class="btn btn-primary" type="button">Ler QR</button>
+              <button id="btn-link-code" class="btn btn-tonal" type="button">Digitar código</button>
+            </div>
+            <div id="link-code-row" class="link-actions hidden">
+              <input id="link-code" class="nsid-input" type="text" placeholder="XXXX-XXXX-XXXX" aria-label="Código de conexão" autocomplete="off" autocapitalize="characters" spellcheck="false" />
+              <button id="btn-link-code-go" class="btn btn-primary" type="button">Conectar</button>
+            </div>
+            <button id="btn-link-legacy" class="btn-link hidden" type="button">Entrar com a chave antiga</button>
+          </div>
+          <div id="link-confirm" class="link-view hidden">
+            <p id="link-confirm-text"></p>
+            <div class="link-actions">
+              <button id="btn-link-confirm" class="btn btn-primary" type="button">Conectar</button>
+              <button id="btn-link-cancel" class="btn btn-ghost" type="button">Cancelar</button>
+            </div>
+          </div>
+          <div id="link-connected" class="link-view hidden">
+            <button id="btn-link-retry" class="btn btn-tonal hidden" type="button">Tentar de novo</button>
+          </div>
+          <div id="link-removed" class="link-view hidden">
+            <button id="btn-link-again" class="btn btn-primary" type="button">Conectar de novo</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="devices-section" class="card hidden">
+        <div class="card-head">
+          <h2>Aparelhos</h2>
+          <div class="card-head-actions">
+            <button id="btn-device-refresh" class="btn-icon" aria-label="Atualizar aparelhos" data-tip-end data-tip="Atualizar">
+              <svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg>
+            </button>
+            <button id="btn-collapse-devices" class="btn-icon btn-collapse" aria-label="Recolher aparelhos" data-tip-end data-tip="Recolher aparelhos" aria-expanded="true" aria-controls="devices-body">
+              <svg class="icon" aria-hidden="true"><use href="#i-chevron"></use></svg>
+            </button>
+          </div>
+        </div>
+        <div id="devices-body" class="card-body link-body">
+          <ul id="devices-list" class="devices-list"></ul>
+          <div class="link-actions">
+            <select id="device-ttl" class="nsid-select" aria-label="Validade do convite">
+              <option value="600">10 minutos</option>
+              <option value="86400">24 horas</option>
+            </select>
+            <button id="btn-device-add" class="btn btn-primary" type="button">Adicionar aparelho</button>
+          </div>
+          <div id="device-invite" class="device-invite hidden">
+            <canvas id="device-qr" class="device-qr" role="img" aria-label="QR do convite"></canvas>
+            <code id="device-code" class="device-code"></code>
+            <span id="device-expiry" class="card-sub"></span>
+            <input id="device-link" class="nsid-input" type="text" readonly aria-label="Link do convite" />
+            <div class="link-actions">
+              <button id="btn-device-copy" class="btn btn-tonal" type="button">Copiar link</button>
+              <button id="btn-device-cancel" class="btn btn-danger-soft" type="button">Cancelar convite</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <!-- Relay Manager (revealed via the header's relay-settings toggle) -->
       <section id="relay-panel" class="card">
         <div class="card-head">
@@ -894,7 +971,7 @@
   <div id="qr-overlay" class="qr-overlay hidden" role="dialog" aria-modal="true" aria-label="Leitor de QR do nsec">
     <div class="qr-overlay-inner">
       <div class="qr-overlay-head">
-        <h3>Ler nsec do QR</h3>
+        <h3 id="qr-title">Ler nsec do QR</h3>
         <button id="btn-qr-close" class="btn-icon" aria-label="Fechar leitor de QR" data-tip-end data-tip="Fechar">
           <svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>
         </button>
@@ -904,6 +981,6 @@
     </div>
   </div>
 
-  <script type="module" src="./app.js?v=20261227-2"></script>
+  <script type="module" src="./app.js?v=20261227-3"></script>
 </body>
 </html>

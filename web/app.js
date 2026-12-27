@@ -20,6 +20,8 @@ import {
 } from './js/section_collapse.js';
 import { SessionManager } from './js/session_manager.js';
 import { startScan } from './js/qr_scanner.js';
+import { DeviceLink, bootView, describeError } from './js/device_link.js';
+import { DeviceUI } from './js/device_ui.js';
 import {
   CUSTOM_SERVICES_STORAGE_KEY,
   CUSTOM_SERVICE_STRINGS,
@@ -41,9 +43,11 @@ import {
 import {
   clearStepUp,
   getStepUpHeader,
+  preopenTab,
   redeemAndOpen,
   requestStepUp,
   serviceHref,
+  submitTicket,
 } from './js/api_client.js';
 import {
   HomeSwitches,
@@ -248,6 +252,9 @@ import {
     embedTitle: $("embed-title"),
     embedStatus: $("embed-status"),
     embedFrameWrap: $("embed-frame-wrap"),
+    vaultSection: $("vault-section"),
+    statusSection: $("status-section"),
+    qrTitle: $("qr-title"),
     btnEmbedClose: $("btn-embed-close"),
     btnEmbedReload: $("btn-embed-reload"),
     btnEmbedTab: $("btn-embed-tab"),
@@ -324,6 +331,22 @@ import {
    * "every section collapses" stays true as cards are added.
    */
   const COLLAPSIBLE_SECTIONS = [
+    {
+      key: "link",
+      section: "link-section",
+      label: "aparelho",
+      storageKey: "dl_conn_link_collapsed",
+      bodies: ["link-body"],
+      buttons: ["btn-collapse-link"],
+    },
+    {
+      key: "devices",
+      section: "devices-section",
+      label: "aparelhos",
+      storageKey: "dl_conn_devices_collapsed",
+      bodies: ["devices-body"],
+      buttons: ["btn-collapse-devices"],
+    },
     {
       key: "session",
       section: "vault-section",
@@ -486,8 +509,9 @@ import {
 
   const homeSwitches = new HomeSwitches({
     endpoint: telemetryEndpoint,
-    getToken: () => state.authToken,
+    getToken: () => (deviceActive ? null : state.authToken),
     requestAccess: () => { onRefreshServices(); },
+    fetchImpl: (url, init) => (deviceActive ? deviceLink.signedFetch(url, init) : fetch(url, init)),
     onChange: renderSwitches,
   });
   document.addEventListener("visibilitychange", () => {
@@ -2418,6 +2442,16 @@ import {
    * live poll and the history query so both honour it identically.
    */
   async function telemetryGet(url) {
+    // A paired device signs its requests; no cookie or token is involved.
+    if (typeof deviceActive !== "undefined" && deviceActive) {
+      const signed = () => deviceLink.signedFetch(url, { headers: getStepUpHeader() || {} });
+      let response = await signed();
+      if (response.status === 401 && getStepUpHeader() === null) {
+        await requestStepUp(state.tunnelURL, (u, i) => deviceLink.signedFetch(u, i));
+        response = await signed();
+      }
+      return response;
+    }
     const buildHeaders = () => {
       const h = Object.assign({}, getStepUpHeader() || {});
       if (typeof state !== "undefined" && state && state.authToken) {
@@ -2570,6 +2604,13 @@ import {
     // Read "?next=" before anything else can navigate: this is the whole
     // record of where the user was going when their link expired.
     returnTo = captureReturnTo();
+    // An invite in the address leaves the history before anything else runs.
+    deviceLink = new DeviceLink({
+      location: window.location,
+      history: window.history,
+      isStatic: isStaticLauncher(window.location),
+    });
+    const pendingInvite = deviceLink.takeInvite();
     await loadConfig();
     state.auth = new NostrAuth();
     state.session = new SessionManager();
@@ -2596,7 +2637,7 @@ import {
     setupAppearancePanel();
     setupStatusRail();
     setupEmbedView();
-    checkVaultState();
+    await startDevice(pendingInvite);
   }
 
   /**
@@ -2620,6 +2661,11 @@ import {
           return token;
         },
         requestToken: () => { onRefreshServices(); },
+        redeem: (path, frameName) => {
+          if (!deviceActive) return false;
+          openWithTicket(path, frameName);
+          return true;
+        },
         openInTab: (path) => openServiceInTab(path),
         describe: (path) => describeTarget(path, state.services),
       },
@@ -2636,6 +2682,186 @@ import {
 
   function embedPreferred() {
     return Boolean(embedView) && readOpenMode(localStorage) === "embed";
+  }
+
+  /* ── Paired device (dl-link) ───────────────────────────────── */
+
+  /** How often a paired page asks the daemon for services and status. */
+  const DEVICE_POLL_MS = 15000;
+  let deviceLink = null;
+  let deviceUI = null;
+  /** True while the page works as a paired device instead of the npub login. */
+  let deviceActive = false;
+  let devicePoll = null;
+
+  async function startDevice(pending) {
+    const info = await deviceLink.loadInfo();
+    const legacy = deviceLink.isStatic ? Boolean(state.config.hostNpub) : Boolean(info && info.legacy);
+    deviceUI = new DeviceUI({
+      doc: document,
+      link: deviceLink,
+      hooks: {
+        paired: () => connectDevice(),
+        legacy: () => { deviceUI.show("hidden"); showOldLogin(); },
+        retry: () => connectDevice(),
+        scan: scanInvite,
+      },
+    });
+    deviceLink.onRevoked = onDeviceRevoked;
+    let identity = null;
+    try {
+      identity = (await deviceLink.identity()) || (await deviceLink.resume());
+    } catch (_) {
+      // Unreadable storage or a pairing that cannot finish: offer to connect.
+    }
+    const view = bootView({
+      invite: pending, identity, legacy, hasVault: state.session.hasVault,
+    });
+    if (view === "connected") {
+      await connectDevice();
+      return;
+    }
+    showPairing(legacy && view !== "legacy");
+    if (view === "confirm") deviceUI.confirm(pending.invite);
+    if (pending && pending.error) deviceUI.badLink();
+    if (view === "legacy") {
+      showOldLogin();
+    } else if (!deviceLink.isStatic && !info) {
+      deviceUI.error({ kind: "network" });
+    }
+    announcePendingReturn();
+  }
+
+  function showOldLogin() {
+    el.vaultSection.classList.remove("hidden");
+    showRelaySettings(true);
+    checkVaultState();
+  }
+
+  function showPairing(legacy) {
+    el.vaultSection.classList.add("hidden");
+    el.hostNpubSection.classList.add("hidden");
+    showRelaySettings(false);
+    deviceUI.show("connect", { legacy });
+  }
+
+  /** The relay list belongs to the old login; a paired device does not use it. */
+  function showRelaySettings(shown) {
+    el.relayPanel.classList.toggle("hidden", !shown);
+    el.btnToggleRelays.classList.toggle("hidden", !shown);
+  }
+
+  /** Opens the session and shows the host; also the "try again" button. */
+  async function connectDevice() {
+    deviceActive = true;
+    el.vaultSection.classList.add("hidden");
+    el.hostNpubSection.classList.add("hidden");
+    showRelaySettings(false);
+    // The overview card describes the old login (expiry, lock, relays).
+    el.statusSection.classList.add("hidden");
+    setSessionStatus("Ativa", "ok");
+    el.app.setAttribute("data-phase", "live");
+    deviceUI.show("connected");
+    try {
+      await deviceLink.openOwnSession();
+      await deviceLink.listen({ onAddress: () => refreshDevice() });
+    } catch (error) {
+      if (deviceActive) deviceUI.error(error);
+    }
+    if (!deviceActive) return;
+    if (devicePoll) clearInterval(devicePoll);
+    devicePoll = setInterval(() => { if (!document.hidden) refreshDevice(); }, DEVICE_POLL_MS);
+    if (await refreshDevice()) deviceUI.loadDevices();
+  }
+
+  async function refreshDevice() {
+    let data;
+    try {
+      data = await deviceLink.overview();
+    } catch (error) {
+      if (deviceActive) {
+        deviceUI.error(error);
+        setTunnelStatus(describeError(error));
+      }
+      return false;
+    }
+    if (!deviceActive) return false;
+    deviceUI.status("Conectado ao dl_conn.");
+    state.tunnelURL = deviceLink.isStatic ? data.tunnel_url : window.location.origin;
+    setTunnelStatus("Túnel: " + (data.tunnel_url || "conectado") +
+      " · atualizado às " + new Date().toLocaleTimeString());
+    state.hostServices = data.services || [];
+    mergeServices();
+    loadServicesOrder();
+    renderServices();
+    el.servicesSection.classList.remove("hidden");
+    el.localPortSection.classList.remove("hidden");
+    if (data.host_telemetry) {
+      telemetrySource = "nostr";
+      lastSnapshot = data.host_telemetry;
+      lastTelemetryAt = Date.now();
+      renderTelemetry(data.host_telemetry);
+    }
+    if (!telemetryTimer) {
+      startTelemetryPolling();
+      fetchHistory(true);
+      homeSwitches.start();
+    }
+    resumeReturnTo();
+    if (embedView) embedView.onDiscovery(state.tunnelURL);
+    return true;
+  }
+
+  /** The daemon removed this device: nothing else of it stays on screen. */
+  function onDeviceRevoked() {
+    deviceActive = false;
+    if (devicePoll) clearInterval(devicePoll);
+    devicePoll = null;
+    if (embedView) embedView.close();
+    clearStepUp();
+    homeSwitches.stop();
+    if (telemetryTimer) { clearInterval(telemetryTimer); telemetryTimer = null; }
+    clearLiveTimers();
+    state.tunnelURL = null;
+    state.hostServices = [];
+    el.servicesSection.classList.add("hidden");
+    el.localPortSection.classList.add("hidden");
+    if (el.hostTelemetrySection) el.hostTelemetrySection.classList.add("hidden");
+    setSessionStatus("Removido", "dim");
+    el.app.setAttribute("data-phase", "setup");
+    setTunnelStatus("Aguardando túnel…");
+    deviceUI.show("removed");
+  }
+
+  /** Opens path signed in with a fresh session ticket, in the named window. */
+  function openWithTicket(path, target) {
+    deviceLink.ticket()
+      .then(({ ticket, authUrl }) => submitTicket(authUrl, ticket, path, target))
+      .catch((error) => { if (deviceActive) deviceUI.error(error); });
+  }
+
+  /** Reads an invite QR with the scanner the nsec login uses. */
+  function scanInvite(parse) {
+    return new Promise((resolve, reject) => {
+      el.qrTitle.textContent = "Ler QR do convite";
+      openDialog(el.qrOverlay, el.btnScanQr);
+      el.qrStatus.textContent = "Aponte a câmera para o QR do convite…";
+      const cancel = () => resolve(null);
+      el.btnQrClose.addEventListener("click", cancel, { once: true });
+      startScan({
+        video: el.qrVideo,
+        parse,
+        onStatus: (msg) => { el.qrStatus.textContent = msg; },
+        onResult: (invite) => {
+          el.btnQrClose.removeEventListener("click", cancel);
+          stopQrScan();
+          resolve(invite);
+        },
+      }).then((stop) => { _qrStop = stop; }, (error) => {
+        stopQrScan();
+        reject(error);
+      });
+    });
   }
 
   function checkVaultState() {
@@ -3144,7 +3370,7 @@ import {
     el.localPortSection.classList.add("hidden");
     setTunnelStatus("Aguardando túnel…");
     setSessionStatus("Bloqueada", "dim");
-    window.location.reload();
+    Promise.resolve(deviceLink && deviceLink.forget()).finally(() => window.location.reload());
   }
 
   async function onLoginNip07() {
@@ -3234,6 +3460,7 @@ import {
   }
 
   async function onScanQr() {
+    el.qrTitle.textContent = "Ler nsec do QR";
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       el.vaultStatus.textContent = "Câmera indisponível neste navegador.";
       return;
@@ -3480,6 +3707,10 @@ import {
     // api_client.js for why this can't be a fetch().
     const href = serviceHref(state.tunnelURL, target);
     const go = () => {
+      if (deviceActive) {
+        openWithTicket(target, "");
+        return;
+      }
       const token = state.authToken;
       state.authToken = null;
       if (token) {
@@ -3628,6 +3859,11 @@ import {
    */
   function openService(redirectPath) {
     if (!state.tunnelURL) return;
+    if (deviceActive) {
+      if (embedPreferred()) embedView.open(state.tunnelURL, redirectPath, null);
+      else openServiceInTab(redirectPath);
+      return;
+    }
     if (embedPreferred()) {
       const token = state.authToken;
       state.authToken = null;
@@ -3639,6 +3875,11 @@ import {
 
   function openServiceInTab(redirectPath) {
     if (!state.tunnelURL) return;
+    if (deviceActive) {
+      // The tab opens inside the click; the ticket arrives after it.
+      openWithTicket(redirectPath, preopenTab());
+      return;
+    }
     if (state.authToken) {
       const token = state.authToken;
       state.authToken = null;
@@ -3957,6 +4198,10 @@ import {
    * health statuses are refreshed without reloading the whole page.
    */
   async function onRefreshServices() {
+    if (deviceActive) {
+      await refreshDevice();
+      return;
+    }
     if (!state.nostr || !state.session.sk) return;
     el.btnRefreshServices.disabled = true;
     el.btnRefreshServices.setAttribute("aria-busy", "true");

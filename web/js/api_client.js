@@ -272,3 +272,36 @@ export async function requestStepUp(tunnelURL, fetchImpl) {
 
 /** Safety margin subtracted from the server's TTL when caching the proof. */
 const STEP_UP_MARGIN_MS = 30 * 1000;
+
+/**
+ * Opens an empty tab inside the click that asked for it, for a form to target
+ * later. Returns its name, or "" (this tab) when the popup blocker refuses.
+ */
+export function preopenTab() {
+  const name = "dl_conn_" + Date.now() + "_" + Math.random().toString(36).slice(2);
+  const opened = window.open("", name);
+  if (!opened) return "";
+  severOpener(opened);
+  return name;
+}
+
+/**
+ * Navigates target through /auth with a paired device's session ticket: a form
+ * POST, so the ticket is in no URL and the cookie lands first-party.
+ */
+export function submitTicket(authUrl, ticket, next, target) {
+  const form = document.createElement("form");
+  form.method = "POST";
+  form.action = authUrl;
+  form.target = target || "";
+  form.hidden = true;
+  for (const [name, value] of Object.entries({ ticket, next })) {
+    const input = document.createElement("input");
+    input.type = "hidden";
+    input.name = name;
+    input.value = value;
+    form.appendChild(input);
+  }
+  document.body.appendChild(form);
+  form.submit();
+}

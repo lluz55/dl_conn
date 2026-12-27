@@ -65,7 +65,7 @@ async function getDecoder() {
  * @param {(msg:string)=>void} [opts.onStatus]  optional status updates
  * @returns {Function} stop() — stops the camera and the scan loop
  */
-export async function startScan({ video, onResult, onStatus } = {}) {
+export async function startScan({ video, onResult, onStatus, parse = parseQrResult } = {}) {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     throw new Error("Câmera indisponível neste navegador");
   }
@@ -113,9 +113,9 @@ export async function startScan({ video, onResult, onStatus } = {}) {
 
       for (const raw of candidates) {
         try {
-          const nsec = parseQrResult(raw);
+          const value = parse(raw);
           stop();
-          onResult(nsec);
+          onResult(value);
           return;
         } catch (e) {
           if (onStatus) onStatus(e.message);

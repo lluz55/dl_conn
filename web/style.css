@@ -3081,3 +3081,17 @@ body.embed-open { overflow: hidden; }
 @media (min-width: 1024px) {
   .status-rail { margin-inline: 0; }
 }
+
+/* ── Paired devices ─────────────────────────────────────────── */
+.link-body, .link-view, .device-invite { display: flex; flex-direction: column; gap: var(--gap-md); }
+.link-view.hidden, .device-invite.hidden, .link-actions.hidden { display: none; }
+.link-body.hidden { display: none; }
+.link-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap-md); }
+.link-actions > input { flex: 1; min-width: 0; }
+.devices-list { display: flex; flex-direction: column; gap: var(--gap-md); margin: 0; padding: 0; list-style: none; }
+.device-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap-md); }
+.device-about { display: flex; flex: 1; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.device-invite { align-items: center; }
+.device-invite > input { width: 100%; }
+.device-qr { max-width: 100%; height: auto; border-radius: var(--radius-sm); }
+.device-code { font-size: var(--fs-lg); overflow-wrap: anywhere; }

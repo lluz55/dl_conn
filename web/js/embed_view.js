@@ -197,8 +197,10 @@ export class EmbedView {
     this.frame = frame;
     this.setStatus(this.strings.loading);
     this.setHash(path);
-    // The form must target a frame that is already in the document.
-    if (!(token && redeemToken(tunnelURL, token, path, frame.name))) {
+    // The form must target a frame that is already in the document. A paired
+    // device signs in by ticket (hooks.redeem); the old login by token.
+    if (!(this.hooks.redeem && this.hooks.redeem(path, frame.name)) &&
+        !(token && redeemToken(tunnelURL, token, path, frame.name))) {
       frame.src = serviceHref(tunnelURL, path);
     }
     this.silenceTimer = setTimeout(() => {
