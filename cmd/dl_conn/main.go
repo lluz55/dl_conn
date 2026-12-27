@@ -20,6 +20,7 @@ import (
 	"dl_conn/internal/auth"
 	"dl_conn/internal/config"
 	"dl_conn/internal/health"
+	"dl_conn/internal/homeswitch"
 	"dl_conn/internal/metrics"
 	"dl_conn/internal/nostr"
 	"dl_conn/internal/proxy"
@@ -441,7 +442,7 @@ func run(cmd *cobra.Command, _ []string) error {
 	if harnessDir == "" {
 		harnessDir = filepath.Join(".", "harness")
 	}
-	fs := securityHeaders(http.FileServer(noDirListing{http.Dir(webDir)}))
+	fs := securityHeaders(clearStaleCache(spaFileServer(noDirListing{http.Dir(webDir)})))
 	mux.Handle("/", proxy.RootFallback(router, fs, http.Dir(webDir)))
 
 	// Local UI harness — opt-in, and off by default.
@@ -483,7 +484,7 @@ func run(cmd *cobra.Command, _ []string) error {
 		// made the harness depend on a real npub being present, which is
 		// exactly what the harness exists to avoid. See harness/config.json.
 		mux.Handle("/dev/", securityHeaders(http.StripPrefix("/dev",
-			http.FileServer(http.Dir(harnessDir)))))
+			spaFileServer(http.Dir(harnessDir)))))
 	} else {
 		// Defense in depth on top of the directory move: even if a harness
 		// file were ever copied into web/, these routes would 404 rather
@@ -560,6 +561,25 @@ func run(cmd *cobra.Command, _ []string) error {
 		// ctx is done and would freeze the rest of startup if called inline.
 		go telHandler.RunCleanup(ctx)
 	}
+
+	// Home switches. The routes exist even when the feature is off, so they
+	// answer 404 rather than falling through to a service proxied at "/api".
+	var switches *homeswitch.Client
+	if cfg.HomeSwitches.URL != "" {
+		switches = homeswitch.NewClient(cfg.HomeSwitches)
+		// A nil *store.Store must not reach the interface as non-nil.
+		if histStore != nil {
+			switches.WithTitles(histStore)
+		}
+		go switches.Run(ctx)
+	}
+	switchHandler := homeswitch.NewHandler(switches, sessionMgr, tokenMgr, cfg.Auth.SessionTTL)
+	mux.Handle(homeswitch.Path, switchHandler)
+	mux.Handle(homeswitch.KeyPath, switchHandler)
+	mux.Handle(homeswitch.PairingPath, switchHandler)
+	mux.Handle(homeswitch.DevicesPath, switchHandler)
+	mux.Handle(homeswitch.TitlePath, switchHandler)
+	go switchHandler.RunCleanup(ctx)
 
 	// Tunnel URL: returns the current trycloudflare.com URL advertised via
 	// Nostr. Plain HTTP, no session — the URL is already public (Nostr

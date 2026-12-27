@@ -106,6 +106,17 @@ func (m *TokenManager) Validate(token string) bool {
 	return true
 }
 
+// ValidateUnused reports whether token is valid, unexpired and not yet
+// redeemed, without consuming it. It is for trading a token for something
+// longer-lived, where accepting an already-used one would undo its one-time
+// guarantee.
+func (m *TokenManager) ValidateUnused(token string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	entry, ok := m.tokens[token]
+	return ok && !entry.used && time.Since(entry.createdAt) <= m.ttl
+}
+
 // Cleanup removes expired tokens.
 func (m *TokenManager) Cleanup() {
 	m.mu.Lock()

@@ -46,6 +46,20 @@ import {
   serviceHref,
 } from './js/api_client.js';
 import {
+  HomeSwitches,
+  canEditTitle,
+  hasCustomTitle,
+  holdOrder,
+  loadSwitchesView,
+  parseSwitchesView,
+  saveSwitchesView,
+  canName,
+  countdownText,
+  deviceStatusText,
+  deviceSwitchText,
+  showPairingPanel,
+} from './js/home_switches.js';
+import {
   EmbedView,
   OPEN_MODE_KEY,
   isStaticLauncher,
@@ -200,6 +214,19 @@ import {
     // The whole services card. Its `hidden` class is the phase gate: the list
     // and the "add service" button appear only once the tunnel answers.
     servicesSection: $("services-section"),
+    switchesSection: $("switches-section"),
+    switchesCount: $("switches-count"),
+    switchesList: $("switches-list"),
+    switchesViewGroup: $("switches-view-group"),
+    switchesStatus: $("switches-status"),
+    btnPairingOpen: $("btn-pairing-open"),
+    btnPairingClose: $("btn-pairing-close"),
+    btnPairingAgain: $("btn-pairing-again"),
+    pairingPanel: $("pairing-panel"),
+    pairingOpenHelp: $("pairing-open-help"),
+    pairingCountdown: $("pairing-countdown"),
+    pairingList: $("pairing-list"),
+    pairingStatus: $("pairing-status"),
     servicesOverviewList: $("services-overview-list"),
     servicesOverviewCount: $("services-overview-count"),
     btnToggleCustomService: $("btn-toggle-custom-service"),
@@ -330,6 +357,14 @@ import {
       buttons: ["btn-collapse-services"],
     },
     {
+      key: "switches",
+      section: "switches-section",
+      label: "interruptores",
+      storageKey: "dl_conn_switches_collapsed",
+      bodies: ["switches-body"],
+      buttons: ["btn-collapse-switches"],
+    },
+    {
       key: "host",
       section: "host-telemetry-section",
       label: "saúde do host",
@@ -449,8 +484,268 @@ import {
   }
 
 
+  const homeSwitches = new HomeSwitches({
+    endpoint: telemetryEndpoint,
+    getToken: () => state.authToken,
+    requestAccess: () => { onRefreshServices(); },
+    onChange: renderSwitches,
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) homeSwitches.pause();
+    else homeSwitches.resume();
+  });
+
+  function switchRow(id) {
+    return [...el.switchesList.children].find((r) => r.dataset.switchId === id);
+  }
+
+  /** Close the editor and give focus back to the button that opened it. */
+  function closeTitleEditor(id) {
+    if (homeSwitches.editing !== id) return;
+    homeSwitches.closeEditor(); // renders synchronously, reordering first
+    const row = switchRow(id);
+    if (row) row.querySelector(".switch-edit").focus();
+  }
+
+  async function saveTitle(id, title) {
+    if (await homeSwitches.setTitle(id, title)) closeTitleEditor(id);
+  }
+
+  function openTitleEditor(id) {
+    if (homeSwitches.editing === id) return closeTitleEditor(id);
+    homeSwitches.openEditor(id);
+    const row = switchRow(id);
+    const input = row && row.querySelector(".switch-editor input");
+    if (input) {
+      input.focus();
+      input.select();
+    }
+  }
+
+  function buildTitleEditor(s) {
+    const id = s.id;
+    const inputId = "switch-title-" + id;
+    const input = elem("input", {
+      type: "text", id: inputId, class: "nsid-input", maxlength: "64", autocomplete: "off",
+    });
+    input.value = s.name;
+    const controls = elem("div", { class: "switch-editor-controls" });
+    const cancel = elem("button", { type: "button", class: "btn btn-ghost switch-cancel" }, "Cancelar");
+    const restore = elem("button", { type: "button", class: "btn btn-ghost switch-restore" }, "Restaurar padrão");
+    controls.append(elem("button", { type: "submit", class: "btn btn-tonal" }, "Salvar"), cancel, restore);
+    const form = elem("form", { class: "switch-editor" });
+    form.append(
+      elem("label", { class: "field-label", for: inputId }, "Título"),
+      input,
+      elem("span", { class: "status-sub switch-default" }),
+      controls,
+      elem("span", { class: "status-sub switch-title-error", role: "alert" })
+    );
+    form.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      saveTitle(id, input.value);
+    });
+    cancel.addEventListener("click", () => closeTitleEditor(id));
+    restore.addEventListener("click", () => saveTitle(id, ""));
+    form.addEventListener("keydown", (ev) => {
+      if (ev.key !== "Escape" || ev.isComposing) return;
+      // Keep the page's own Escape handlers (embedded service) out of it.
+      ev.preventDefault();
+      ev.stopPropagation();
+      closeTitleEditor(id);
+    });
+    return form;
+  }
+
+  /** The editor is built once per opening, so a poll never touches its text. */
+  function renderTitleEditor(row, s, view) {
+    const editing = view.editing === s.id;
+    let form = row.querySelector(".switch-editor");
+    row.classList.toggle("is-editing", editing);
+    row.querySelector(".switch-edit").setAttribute("aria-expanded", String(editing));
+    if (!editing) {
+      if (form) form.remove();
+      return;
+    }
+    if (!form) {
+      form = buildTitleEditor(s);
+      row.append(form);
+    }
+    const custom = hasCustomTitle(s);
+    const busy = view.titleBusy.has(s.id);
+    setText(form.querySelector(".switch-default"), custom ? "Padrão: " + s.defaultName : "");
+    form.querySelector(".switch-restore").classList.toggle("hidden", !custom);
+    // aria-disabled, not disabled: disabling the focused button drops focus.
+    for (const button of form.querySelectorAll("button:not(.switch-cancel)")) {
+      button.setAttribute("aria-disabled", String(busy));
+    }
+    form.setAttribute("aria-busy", String(busy));
+    setText(form.querySelector(".switch-title-error"), view.titleErrors.get(s.id) || "");
+  }
+
+  function setSwitchesView(value) {
+    const mode = parseSwitchesView(value);
+    el.switchesList.classList.toggle("is-grid", mode === "grid");
+    for (const button of el.switchesViewGroup.querySelectorAll(".seg")) {
+      const on = button.dataset.switchesView === mode;
+      button.classList.toggle("is-on", on);
+      button.setAttribute("aria-pressed", String(on));
+    }
+  }
+  setSwitchesView(loadSwitchesView());
+  wireSegGroup(el.switchesViewGroup, "data-switches-view", (value) => {
+    saveSwitchesView(value);
+    setSwitchesView(value);
+  });
+
+  function buildSwitchRow(id) {
+    const row = elem("li", { class: "switch-row", "data-switch-id": id });
+    const edit = elem("button", { type: "button", class: "btn-icon switch-edit" });
+    edit.append(spriteIcon("i-edit"));
+    edit.addEventListener("click", () => openTitleEditor(id));
+    row.append(
+      elem("span", { class: "switch-name" }),
+      elem("span", { class: "switch-note" }),
+      edit,
+      elem("button", { type: "button", class: "relay-toggle", role: "switch" })
+    );
+    row.querySelector(".relay-toggle").addEventListener("click", () => {
+      const s = homeSwitches.switches.find((x) => x.id === id);
+      if (!s) return;
+      const on = s.on !== true;
+      const mustConfirm = s.confirmOff && !on;
+      if (mustConfirm && !confirm("Desligar “" + s.name + "”? O que estiver ligado nele perde a energia.")) return;
+      homeSwitches.set(id, on, mustConfirm);
+    });
+    return row;
+  }
+
+  el.btnPairingOpen.addEventListener("click", () => homeSwitches.setPairing(true));
+  el.btnPairingAgain.addEventListener("click", () => homeSwitches.setPairing(true));
+  el.btnPairingClose.addEventListener("click", () => homeSwitches.setPairing(false));
+
+  /** Rewriting equal text would make a live region announce it again. */
+  function setText(node, text) {
+    if (node.textContent !== text) node.textContent = text;
+  }
+
+  function buildPairingRow(ieee) {
+    const inputId = "pairing-name-" + ieee;
+    const input = elem("input", {
+      type: "text", id: inputId, class: "nsid-input", maxlength: "64", autocomplete: "off",
+    });
+    const form = elem("form", { class: "pairing-form" });
+    const controls = elem("div", { class: "pairing-form-controls" });
+    controls.append(input, elem("button", { type: "submit", class: "btn btn-tonal" }, "Salvar nome"));
+    form.append(elem("label", { class: "field-label", for: inputId }, "Nome do dispositivo"), controls);
+    form.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      if (input.value.trim()) homeSwitches.nameDevice(ieee, input.value);
+    });
+    const row = elem("li", { class: "pairing-device", "data-ieee": ieee });
+    row.append(
+      elem("strong", { class: "switch-name" }),
+      elem("span", { class: "status-sub pairing-model" }),
+      elem("span", { class: "status-sub pairing-state", role: "status", "aria-live": "polite" }),
+      elem("span", { class: "status-sub pairing-switches" }),
+      form,
+      elem("span", { class: "status-sub pairing-error", role: "alert" })
+    );
+    return row;
+  }
+
+  /** Rows are keyed by address and kept, so a poll never loses typed text. */
+  function renderPairing(view) {
+    const pairing = view.pairing;
+    const active = Boolean(pairing && pairing.active);
+    const open = showPairingPanel(pairing);
+    el.btnPairingOpen.classList.toggle("hidden", !pairing || open);
+    el.pairingPanel.classList.toggle("hidden", !open);
+    el.pairingOpenHelp.classList.toggle("hidden", !active);
+    el.btnPairingClose.classList.toggle("hidden", !active);
+    el.btnPairingAgain.classList.toggle("hidden", !open || active);
+    for (const button of [el.btnPairingOpen, el.btnPairingClose, el.btnPairingAgain]) {
+      button.disabled = view.pairingBusy || !view.connected;
+    }
+    setText(el.pairingCountdown, active ? countdownText(pairing.secondsLeft) : "");
+    setText(el.pairingStatus, view.pairingError ||
+      (!open ? "" : active ? "Procurando dispositivos…" : "Busca encerrada."));
+
+    const devices = pairing ? pairing.devices : [];
+    const wanted = new Set(devices.map((d) => d.ieee));
+    // Drop stale rows first, so the ones that stay are not moved (and blurred).
+    for (const row of [...el.pairingList.children]) {
+      if (!wanted.has(row.dataset.ieee)) row.remove();
+    }
+    const known = new Map([...el.pairingList.children].map((r) => [r.dataset.ieee, r]));
+    devices.forEach((d, i) => {
+      const row = known.get(d.ieee) || buildPairingRow(d.ieee);
+      setText(row.querySelector(".switch-name"), d.name);
+      setText(row.querySelector(".pairing-model"),
+        [d.vendor, d.model, d.description].filter(Boolean).join(" · "));
+      setText(row.querySelector(".pairing-state"), deviceStatusText(d));
+      setText(row.querySelector(".pairing-switches"), deviceSwitchText(d));
+      row.querySelector(".pairing-form").classList.toggle("hidden", !canName(d));
+      const button = row.querySelector("button");
+      const busy = view.naming.has(d.ieee);
+      button.disabled = busy || !view.connected;
+      button.setAttribute("aria-busy", String(busy));
+      setText(row.querySelector(".pairing-error"), view.nameErrors.get(d.ieee) || "");
+      if (el.pairingList.children[i] !== row) {
+        el.pairingList.insertBefore(row, el.pairingList.children[i] || null);
+      }
+    });
+  }
+
+  /** Rows are updated in place so a poll never steals focus from a toggle. */
+  function renderSwitches(view) {
+    el.switchesSection.classList.toggle("hidden", !view.visible);
+    const known = new Map([...el.switchesList.children].map((r) => [r.dataset.switchId, r]));
+    // Rows stay put while a title is being edited.
+    const switches = view.editing === null ? view.switches : holdOrder([...known.keys()], view.switches);
+    const wanted = new Set(switches.map((s) => s.id));
+    // Drop stale rows first, so the ones that stay are not moved (and blurred).
+    for (const [id, row] of known) {
+      if (!wanted.has(id)) row.remove();
+    }
+    const focused = document.activeElement;
+    switches.forEach((s, i) => {
+      const row = known.get(s.id) || buildSwitchRow(s.id);
+      const busy = view.pending.has(s.id);
+      const on = busy ? view.pending.get(s.id) : s.on === true;
+      const name = row.querySelector(".switch-name");
+      setText(name, s.name);
+      name.setAttribute("title", s.name);
+      row.querySelector(".switch-note").textContent =
+        busy ? "Aguardando…" : !s.available ? "Offline" : s.on === null ? "Estado desconhecido" : "";
+      row.classList.toggle("is-on", on);
+      const edit = row.querySelector(".switch-edit");
+      edit.classList.toggle("hidden", !canEditTitle(s));
+      edit.setAttribute("aria-label", "Editar título de " + s.name);
+      const button = row.querySelector(".relay-toggle");
+      button.setAttribute("aria-label", s.name);
+      button.setAttribute("aria-checked", String(on));
+      button.setAttribute("aria-busy", String(busy));
+      button.classList.toggle("on", on);
+      button.disabled = !view.connected || !s.available;
+      if (el.switchesList.children[i] !== row) {
+        el.switchesList.insertBefore(row, el.switchesList.children[i] || null);
+      }
+      renderTitleEditor(row, s, view);
+    });
+    // A reorder blurs the row it moves.
+    if (focused && focused !== document.activeElement && el.switchesList.contains(focused)) focused.focus();
+
+    const onCount = view.switches.filter((s) => s.on === true).length;
+    el.switchesCount.textContent = onCount + " de " + view.switches.length + " ligados";
+    el.switchesStatus.textContent = view.error ||
+      (view.switches.length ? "" : "Nenhum interruptor encontrado no zigbee2mqtt.");
+    renderPairing(view);
+  }
+
   /** Stop everything the Live zone drives; called whenever it goes away. */
   function clearLiveTimers() {
+    homeSwitches.stop();
     if (expiryTimer) { clearInterval(expiryTimer); expiryTimer = null; }
     if (discoveryTimer) { clearTimeout(discoveryTimer); discoveryTimer = null; }
     if (telemetryTimer) { clearInterval(telemetryTimer); telemetryTimer = null; }
@@ -3144,6 +3439,7 @@ import {
       updateLiveBadge(true);
     }
     fetchHistory(true);
+    homeSwitches.start();
     el.app.setAttribute("data-phase", "live");
     // Transition session from "pending" to "active" on first successful
     // backend contact.
@@ -3275,12 +3571,12 @@ import {
 
   const SVG_NS = "http://www.w3.org/2000/svg";
 
-  function trashIcon() {
+  function spriteIcon(id) {
     const svg = document.createElementNS(SVG_NS, "svg");
     svg.setAttribute("class", "icon icon-sm");
     svg.setAttribute("aria-hidden", "true");
     const use = document.createElementNS(SVG_NS, "use");
-    use.setAttribute("href", "#i-trash");
+    use.setAttribute("href", "#" + id);
     svg.appendChild(use);
     return svg;
   }
@@ -4534,7 +4830,7 @@ import {
         "aria-label": "Remover",
         "data-tip": "Remover relay",
       });
-      removeBtn.appendChild(trashIcon());
+      removeBtn.appendChild(spriteIcon("i-trash"));
       row.appendChild(removeBtn);
 
       el.relayList.appendChild(row);

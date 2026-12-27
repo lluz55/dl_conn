@@ -4,6 +4,28 @@ type: log
 
 # Log de curadoria do conhecimento
 
+## 2026-12-27
+
+- **Título editável e visão em grade nos Interruptores.** O título é só de
+  exibição, por id, guardado no SQLite do daemon (vale em todo navegador); o
+  zigbee2mqtt não é renomeado. Ver
+  [security.md](concepts/security.md#interruptores-homeswitches).
+- **Cache do SPA por conteúdo.** Com mtime 1 no `/nix/store`, o navegador nunca
+  via um deploy novo: agora `no-cache` + `ETag`, sem `Last-Modified`. Ver
+  [performance.md](concepts/performance.md#cache-do-spa).
+- **Adicionar dispositivos Zigbee pelo painel.** A chave de interruptores passa a
+  poder abrir a rede (120 s) e nomear só quem acabou de entrar. Ver
+  [security.md](concepts/security.md#interruptores-homeswitches) e
+  [18-zigbee-pairing.md](tasks/18-zigbee-pairing.md).
+
+## 2026-12-25
+
+- **Interruptores Zigbee no painel (`homeSwitches`).** Novo
+  `internal/homeswitch`, que usa o WebSocket do zigbee2mqtt em vez de MQTT (sem
+  credencial nem dependência nova). Decisão de credencial: chave própria, de
+  escopo restrito, porque o launcher é cross-site e o token de descoberta expira
+  em 2 min. Ver [security.md](concepts/security.md#interruptores-homeswitches).
+
 ## 2026-12-11
 
 - **Revisão de segurança da superfície exposta pelo Funnel.** Medido: todo

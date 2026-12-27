@@ -418,6 +418,41 @@ sensíveis, `auth.stepUpProtected` acrescenta uma segunda prova, de vida curta:
   `401`. Um operador que nunca ligou o step-up não paga uma requisição extra por
   poll, porque o `401` simplesmente nunca chega.
 
+## Interruptores (`homeSwitches`)
+
+`/api/home/switches` é a única rota do daemon que age no mundo físico. Aceita:
+
+- a **sessão**, com as mesmas regras de cookie das demais rotas: um `POST`
+  cross-site ou same-site não autentica;
+- uma **chave só de interruptores**, para o launcher do GitHub Pages, que é
+  cross-site e nunca envia o cookie. `POST /api/home/switches/key` a emite em
+  troca de um token de descoberta **ainda não resgatado** (sem consumi-lo). Ela
+  vive em memória nos dois lados, dura `auth.sessionTTL`, some no bloqueio da
+  página e não abre mais nada.
+
+O token de descoberta sozinho não aciona nada. O CORS responde `*` sem
+`Allow-Credentials`: outra origem só entra apresentando a própria credencial.
+`auth.stepUpProtected` não cobre esta rota. Remover um npub da allowlist não
+revoga chaves já emitidas, assim como não revoga sessões; reiniciar o daemon
+revoga ambas. O comando é um estado absoluto (`on: true|false`), nunca um
+"alternar", para uma repetição não desfazer a anterior, e cada acionamento vai
+para o log.
+
+A mesma credencial também **abre a rede Zigbee** para novos dispositivos, sempre
+limitada a 120 s por pedido (enquanto aberta, qualquer dispositivo ao alcance do
+rádio entra), e **dá nome apenas a quem acabou de entrar** com o nome padrão
+(o endereço IEEE). Renomear um dispositivo existente é recusado: quebraria o
+Home Assistant, automações e os ajustes de `homeSwitches.devices`. O
+`bridge/info` carrega segredos (como a chave da rede); só `permit_join` e
+`permit_join_end` são lidos, e o payload nunca vai para log ou resposta.
+
+Ela ainda **edita o título exibido** de cada interruptor
+(`POST /api/home/switches/title`). O título fica no SQLite do daemon e nunca
+chega ao zigbee2mqtt.
+
+O daemon fala com o WebSocket do próprio zigbee2mqtt, então não guarda
+credencial MQTT.
+
 ## Ciclo de vida da chave
 
 A `nsec` decodificada é o único estado do processo que não deve sobreviver ao
@@ -449,6 +484,7 @@ segurar a chave depois do uso", não "a chave não pode ser lida de
   `internal/proxy/embed.go` (`frame-ancestors`, injeção do bridge)
 - `web/js/embed_view.js`, `web/js/frame_bridge.js` (modo embutido no launcher)
 - `internal/telemetry/handler.go` (cache + rate limit)
+- `internal/homeswitch/` e `web/js/home_switches.js` (interruptores)
 - `cmd/dl_conn/main.go` (headers, roteamento, zeragem da chave)
 - `internal/nostr/crypto.go` (finalizador do keypair)
 - `web/js/api_client.js` (redenção via POST, prova de step-up)

@@ -263,6 +263,22 @@ services:
   # it — see ServiceConfig.LaunchTokenFile in internal/config/config.go.
   # launchTokenFile: "/run/<service>/web-url"
 
+# Zigbee switches on the dashboard, read and driven through zigbee2mqtt's own
+# WebSocket API. Omit the block to keep the feature off. Changes need a restart.
+# Whoever can use the card can also open the Zigbee network (120 s) to add devices.
+# homeSwitches:
+#   url: "ws://10.1.1.8:8080/api"   # add ?token=… if its frontend has auth_token
+#   # Optional per-device tweaks; unlisted switches appear under a name derived
+#   # from their friendly name.
+#   devices:
+#     - device: "switch.living_room"
+#       endpoint: "l1"              # one gang of a multi-gang switch
+#       name: "Luz da sala"
+#     - device: "server_plug"
+#       confirmOff: true            # ask before cutting power
+#     - device: "spare_plug"
+#       hidden: true
+
 # Prometheus scrape endpoint for operators. It is disabled by default and, when
 # enabled, listens on its own loopback-only socket so it is not reachable through
 # the Cloudflare tunnel or any configured service route. Do not put secrets,

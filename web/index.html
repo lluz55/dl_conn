@@ -52,6 +52,7 @@
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="i-launch" viewBox="0 0 24 24"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14L21 3"/></symbol>
     <symbol id="i-trash" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z"/><path d="m15 5 4 4"/></symbol>
     <symbol id="i-save" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></symbol>
     <symbol id="i-refresh" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></symbol>
@@ -803,6 +804,40 @@
 
       <!-- Host Telemetry moved to col-setup; see comment there. -->
 
+      <!-- Zigbee switches; revealed once the daemon reports it has them -->
+      <section id="switches-section" class="card hidden">
+        <div class="card-head">
+          <h2>Interruptores</h2>
+          <div class="card-head-actions">
+            <span id="switches-count" class="pill p-info">0</span>
+            <button id="btn-collapse-switches" class="btn-icon btn-collapse" aria-label="Recolher interruptores" data-tip-end data-tip="Recolher interruptores" aria-expanded="true" aria-controls="switches-body">
+              <svg class="icon" aria-hidden="true"><use href="#i-chevron"></use></svg>
+            </button>
+          </div>
+        </div>
+        <div id="switches-body">
+          <div class="seg-group switches-view" id="switches-view-group" role="group" aria-label="Exibição dos interruptores">
+            <button type="button" class="seg is-on" data-switches-view="list" aria-pressed="true">Lista</button>
+            <button type="button" class="seg" data-switches-view="grid" aria-pressed="false">Grade</button>
+          </div>
+          <ul id="switches-list" class="switches-list" role="list"></ul>
+          <p id="switches-status" class="status-sub switches-status" role="status" aria-live="polite"></p>
+          <button type="button" id="btn-pairing-open" class="btn btn-tonal btn-full pairing-action hidden">
+            <svg class="icon icon-sm" aria-hidden="true"><use href="#i-plus"></use></svg>Adicionar dispositivo
+          </button>
+          <div id="pairing-panel" class="pairing-panel hidden">
+            <div id="pairing-open-help">
+              <p class="status-sub">Coloque o dispositivo em modo de pareamento, geralmente segurando o botão por 5 s.</p>
+              <p id="pairing-countdown" class="status-sub"></p>
+            </div>
+            <ul id="pairing-list" class="switches-list" role="list"></ul>
+          </div>
+          <p id="pairing-status" class="status-sub switches-status" role="status" aria-live="polite"></p>
+          <button type="button" id="btn-pairing-close" class="btn btn-tonal btn-full pairing-action hidden">Encerrar</button>
+          <button type="button" id="btn-pairing-again" class="btn btn-tonal btn-full pairing-action hidden">Procurar novamente</button>
+        </div>
+      </section>
+
       <!-- Dynamic loopback service -->
       <section id="local-port-section" class="card hidden">
         <div class="card-head">
@@ -869,6 +904,6 @@
     </div>
   </div>
 
-  <script type="module" src="./app.js?v=20261209-1"></script>
+  <script type="module" src="./app.js?v=20261227-2"></script>
 </body>
 </html>

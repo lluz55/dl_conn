@@ -4,10 +4,13 @@
  * fetchTelemetry() / fetchHistory() code is the code that executes — only the
  * bytes on the wire are synthetic.
  *
- * It answers two routes:
+ * It answers these routes:
  *   /api/host/telemetry             → one snapshot (the live poll)
  *   /api/host/telemetry?from=&to=   → an array (the history range), bucketed
  *                                       down to ?points= the way the daemon does
+ *
+ *   /api/home/switches              → the Zigbee switches, GET and POST
+ *   /api/home/switches/pairing, /devices → a simulated device joining
  *
  * That mirrors the daemon's real contract exactly, including the shape the
  * frontend branches on: no query params means an object, query params mean an
@@ -19,6 +22,86 @@
 import { mockHistory, mockSnapshot } from './mock_data.js';
 
 const TELEMETRY_PATH = "/api/host/telemetry";
+
+const SWITCHES_PATH = "/api/home/switches";
+const switches = [
+  { id: "0x1/state", name: "Luz da sala", defaultName: "Luz da sala", on: true, available: true, confirmOff: false },
+  { id: "0x2/state", name: "Tomada do servidor", defaultName: "Tomada do servidor", on: true, available: true, confirmOff: true },
+  { id: "0x3/state", name: "Varanda", defaultName: "Varanda", on: false, available: false, confirmOff: false },
+];
+
+// A simulated join: while the network is open one plug joins (3 s), interviews
+// (6 s) and becomes ready (10 s).
+let pairingStart = 0;
+let pairingEnd = 0;
+let found = null;
+
+function mockPairing() {
+  const now = Date.now();
+  const age = now - pairingStart;
+  if (pairingStart && !found && age >= 3000 && now < pairingEnd) {
+    const ieee = "0x00124b0000000001";
+    found = { ieee, name: ieee, status: "joined", supported: false, model: "", vendor: "",
+      description: "", switches: 0, renamable: true };
+  }
+  if (found && found.status !== "ready" && age >= 6000) found.status = "interviewing";
+  if (found && found.status === "interviewing" && age >= 10000) {
+    Object.assign(found, { status: "ready", supported: true, model: "TS011F", vendor: "Tuya",
+      description: "Smart plug", switches: 1 });
+    switches.push({ id: found.ieee + "/state", name: found.name, defaultName: found.name, on: false, available: true, confirmOff: false });
+  }
+  const active = now < pairingEnd;
+  return {
+    active,
+    secondsLeft: active ? Math.ceil((pairingEnd - now) / 1000) : 0,
+    devices: found ? [{ ...found }] : [],
+  };
+}
+
+function mockSwitches(url, init) {
+  if (url.endsWith("/key")) return jsonResponse({ key: "harness" });
+  if (!init || init.method !== "POST") {
+    const pairing = mockPairing();
+    const sorted = [...switches].sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+    return jsonResponse({ connected: true, switches: sorted, pairing });
+  }
+  if (url.endsWith("/pairing")) {
+    const { active } = JSON.parse(init.body);
+    if (active && Date.now() >= pairingEnd) {
+      pairingStart = Date.now();
+      found = null;
+    }
+    pairingEnd = active ? Date.now() + 120000 : Date.now();
+    return jsonResponse(mockPairing());
+  }
+  if (url.endsWith("/devices")) {
+    const { ieee, name } = JSON.parse(init.body);
+    if (!found || found.ieee !== ieee) return jsonResponse({ error: "unknown pairing device" }, 404);
+    if (switches.some((x) => x.name === name)) return jsonResponse({ error: "name in use" }, 409);
+    found.name = name;
+    const added = switches.find((x) => x.id === ieee + "/state");
+    if (added) {
+      if (added.name === added.defaultName) added.name = name;
+      added.defaultName = name;
+    }
+    return jsonResponse(mockPairing());
+  }
+  if (url.endsWith("/title")) {
+    const { id, title } = JSON.parse(init.body);
+    const target = switches.find((x) => x.id === id);
+    if (!target) return jsonResponse({ error: "unknown switch" }, 404);
+    const trimmed = String(title).trim();
+    if ([...trimmed].length > 64) return jsonResponse({ error: "invalid title" }, 400);
+    target.name = trimmed || target.defaultName;
+    return jsonResponse({ ...target });
+  }
+  const { id, on, confirm } = JSON.parse(init.body);
+  const s = switches.find((x) => x.id === id);
+  if (!s) return jsonResponse({ error: "unknown switch" }, 404);
+  if (s.confirmOff && !on && !confirm) return jsonResponse({ error: "needs confirmation" }, 409);
+  s.on = on;
+  return jsonResponse(s);
+}
 
 /** A Response-alike is enough: the SPA only calls .ok, .status and .json(). */
 function jsonResponse(body, status = 200) {
@@ -36,6 +119,8 @@ export function installMockFetch() {
 
   window.fetch = function (input, init) {
     const url = typeof input === "string" ? input : (input && input.url) || "";
+    const path = new URL(url, window.location.href).pathname;
+    if (path.startsWith(SWITCHES_PATH)) return Promise.resolve(mockSwitches(path, init));
     if (!url.startsWith(TELEMETRY_PATH)) return real(input, init);
 
     calls++;

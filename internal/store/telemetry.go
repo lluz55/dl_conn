@@ -56,6 +56,10 @@ func (s *Store) migrate() error {
 		url TEXT NOT NULL
 	);
 	CREATE INDEX IF NOT EXISTS tunnel_incarnations_started ON tunnel_incarnations(started_at);
+	CREATE TABLE IF NOT EXISTS switch_titles (
+		id TEXT PRIMARY KEY,
+		title TEXT NOT NULL
+	);
 	`)
 	return err
 }

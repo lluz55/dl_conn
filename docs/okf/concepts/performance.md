@@ -19,6 +19,14 @@ antes de virarem payload. Relays múltiplos limitam a exposição de metadados.
 | Binário Go (`dl_conn`) | orçamento no CI (`CLI_BUDGET_MB`) |
 | Bundle web (first load, gzip) | orçamento no CI (`WEB_BUDGET_KB`) |
 
+## Cache do SPA
+
+Os arquivos do SPA são sempre revalidados (`Cache-Control: no-cache` + `ETag`
+do conteúdo, `304` quando iguais) e nunca levam `Last-Modified`, porque no
+`/nix/store` o mtime é sempre 1 (`cmd/dl_conn/spa_cache.go`). Uma requisição de
+`/` com `If-Modified-Since` só vem de cópia antiga e recebe `Clear-Site-Data:
+"cache"` — nunca `"storage"` nem `"*"`, que apagariam o cofre de chaves.
+
 ## Onde isso vive no código
 
 Os checks de performance devem cobrir:

@@ -11,6 +11,13 @@ arquivo não é lido por nenhum código.
 
 ### Corrigido
 
+- **Frontend antigo preso no navegador após deploy:** os arquivos do
+  `/nix/store` têm mtime 1, então o SPA respondia `Last-Modified` de 1970 sem
+  `Cache-Control` nem `ETag`, e o navegador seguia com a cópia antiga (ou
+  recebia 304 para conteúdo alterado). Agora o SPA envia `Cache-Control:
+  no-cache` e `ETag` pelo conteúdo, sem `Last-Modified`; quem ainda tem a cópia
+  antiga recebe `Clear-Site-Data: "cache"` ao recarregar `/` (o cofre de chaves
+  em `localStorage` não é tocado).
 - **Desbloqueio biométrico era inútil em mobile:** o `SessionManager`
   mantinha o PIN do cofre em `_bioPin` (variável de instância) e o usava
   como ponte entre o `navigator.credentials.get` e o `unlockWithPin`.
@@ -50,6 +57,14 @@ arquivo não é lido por nenhum código.
 
 ### Adicionado
 
+- **Interruptores Zigbee no painel (`homeSwitches`, opt-in):** novo cartão
+  "Interruptores" liga e desliga os dispositivos do zigbee2mqtt sem sair do
+  dl_conn. O estado só muda na tela depois que o dispositivo confirma;
+  `confirmOff` pede confirmação antes de cortar a energia de algo crítico.
+  "Adicionar dispositivo" abre a rede Zigbee por 120 s, mostra quem entrou e
+  permite dar nome a um dispositivo recém-adicionado.
+  O título de cada interruptor pode ser editado (só muda o painel, nunca o
+  zigbee2mqtt) e há uma visão em "Grade" além da "Lista".
 - `gpu.vendor` e `gpu.driver` no snapshot: códigos estáveis (`amd`, `intel`,
   `nvidia`, `other`) que permitem ao painel nomear a placa real — o medidor
   passa a ler "GPU · Intel" e a unidade da série "utilização da NVIDIA".

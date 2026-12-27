@@ -20,6 +20,7 @@
   --gap-lg:  24px;
   --gap-xl:  32px;
   --gap-2xl: 48px;
+  --switch-tile-min: 8.75rem;
 
   /* shape — softer, more concentric */
   --radius-sm:   10px;
@@ -1461,6 +1462,126 @@ body {
 .relay-toggle.on::before { transform: translateX(18px); }
 
 .relay-toggle:focus-visible { outline: none; box-shadow: var(--ring); }
+
+/* home switches: one row per switch, same toggle as the relay rows */
+.switches-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap-sm);
+  min-height: 44px;
+}
+
+.switch-row + .switch-row { border-top: var(--border-width) solid var(--color-outline); }
+
+.switch-name { min-width: 0; overflow-wrap: anywhere; }
+
+.switch-note { margin-left: auto; color: var(--color-text-3); font-size: var(--fs-xs); }
+
+.switch-row .relay-toggle:disabled { cursor: not-allowed; opacity: 0.5; }
+
+.switches-status:empty { display: none; }
+
+/* title editing; --control-h shrinks on desktop, touch targets don't */
+.switch-row .switch-edit { flex-shrink: 0; width: 44px; height: 44px; }
+.switch-row.is-editing { flex-wrap: wrap; }
+
+.switch-editor {
+  display: flex;
+  flex-direction: column;
+  flex-basis: 100%;
+  gap: var(--gap-xs);
+  padding-bottom: var(--gap-sm);
+  min-width: 0;
+}
+
+.switch-editor .nsid-input { min-height: 44px; }
+.switch-editor .status-sub:empty { display: none; }
+.switch-editor-controls { display: flex; flex-wrap: wrap; gap: var(--gap-sm); }
+.switch-editor-controls .btn { min-height: 44px; }
+.switch-editor-controls .btn[aria-disabled="true"] { opacity: 0.45; cursor: progress; }
+.switch-title-error { color: var(--color-error); }
+
+/* grid view: the same rows laid out as tiles */
+.switches-view { margin-bottom: var(--gap-sm); }
+.switches-view .seg { min-height: 44px; }
+
+.switches-list.is-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(var(--switch-tile-min), 100%), 1fr));
+  gap: var(--gap-sm);
+}
+
+.switches-list.is-grid .switch-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto 1fr auto;
+  grid-template-areas: "name name" "note note" "edit toggle";
+  gap: var(--gap-xs);
+  min-width: 0;
+  padding: var(--gap-sm);
+  border: var(--border-width) solid var(--color-outline);
+  border-radius: var(--radius-md);
+}
+
+.switches-list.is-grid .switch-row.is-on {
+  border-color: var(--color-primary);
+  background: var(--color-primary-soft);
+}
+
+.switches-list.is-grid .switch-name {
+  grid-area: name;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+
+.switches-list.is-grid .switch-note { grid-area: note; margin-left: 0; }
+.switches-list.is-grid .switch-edit { grid-area: edit; justify-self: start; }
+.switches-list.is-grid .relay-toggle { grid-area: toggle; align-self: center; }
+/* widen the 40x22 toggle's touch area to 44x44; below 640px it already is, and
+   its ::after paints the track */
+@media (min-width: 640px) {
+  .switches-list.is-grid .relay-toggle::after { content: ""; position: absolute; inset: -11px -2px; }
+}
+
+.switches-list.is-grid .switch-row.is-editing { grid-column: 1 / -1; grid-template-rows: none; }
+.switches-list.is-grid .switch-editor { grid-column: 1 / -1; padding-bottom: 0; }
+
+/* adding a Zigbee device; --control-h shrinks on desktop, touch targets don't */
+.pairing-action { margin-top: var(--gap-sm); min-height: 44px; }
+
+.pairing-panel { margin-top: var(--gap-md); }
+
+.pairing-device {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-2xs);
+  padding: var(--gap-sm) 0;
+  min-width: 0;
+}
+
+.pairing-device + .pairing-device { border-top: var(--border-width) solid var(--color-outline); }
+
+.pairing-device .status-sub:empty { display: none; }
+
+.pairing-form { display: flex; flex-direction: column; gap: var(--gap-xs); margin-top: var(--gap-xs); }
+
+.pairing-form-controls { display: flex; flex-wrap: wrap; gap: var(--gap-sm); }
+
+.pairing-form-controls .nsid-input { flex: 1 1 160px; min-width: 0; min-height: 44px; }
+
+.pairing-form-controls .btn { flex: 0 0 auto; min-height: 44px; }
+
+.pairing-error { color: var(--color-error); }
 
 /* tooltip (NIP-11) */
 .relay-nip11-tooltip { position: relative; cursor: help; }

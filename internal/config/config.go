@@ -278,6 +278,46 @@ type PrometheusConfig struct {
 	Port          int    `mapstructure:"port"`
 }
 
+// HomeSwitchesConfig enables the dashboard's switches card, backed by
+// zigbee2mqtt. An empty URL keeps the feature off.
+type HomeSwitchesConfig struct {
+	// URL is zigbee2mqtt's WebSocket API, e.g. "ws://10.1.1.8:8080/api"
+	// (append "?token=…" when its frontend has an auth_token).
+	URL     string             `mapstructure:"url"`
+	Devices []HomeSwitchDevice `mapstructure:"devices"`
+}
+
+// HomeSwitchDevice customizes one device; devices not listed are shown with a
+// name derived from their friendly name.
+type HomeSwitchDevice struct {
+	// Device is the zigbee2mqtt friendly name.
+	Device string `mapstructure:"device"`
+	// Endpoint picks one gang of a multi-gang switch ("l1"). Empty means all.
+	Endpoint string `mapstructure:"endpoint"`
+	Name     string `mapstructure:"name"`
+	Hidden   bool   `mapstructure:"hidden"`
+	// ConfirmOff makes turning it off require an explicit confirmation, for
+	// something that must not go dark by accident (e.g. this host's own plug).
+	ConfirmOff bool `mapstructure:"confirmOff"`
+}
+
+func (h HomeSwitchesConfig) validate() error {
+	if h.URL == "" {
+		return nil
+	}
+	u, err := url.Parse(h.URL)
+	if err != nil || (u.Scheme != "ws" && u.Scheme != "wss") || u.Host == "" {
+		// The value is not echoed: it may carry a token.
+		return errors.New("homeSwitches.url must be a ws:// or wss:// URL, e.g. ws://10.1.1.8:8080/api")
+	}
+	for i, d := range h.Devices {
+		if d.Device == "" {
+			return fmt.Errorf("homeSwitches.devices[%d]: device is required", i)
+		}
+	}
+	return nil
+}
+
 // Config is the top-level configuration.
 type Config struct {
 	Nostr        NostrConfig        `mapstructure:"nostr"`
@@ -288,6 +328,7 @@ type Config struct {
 	Auth         AuthConfig         `mapstructure:"auth"`
 	Telemetry    TelemetryConfig    `mapstructure:"telemetry"`
 	Prometheus   PrometheusConfig   `mapstructure:"prometheus"`
+	HomeSwitches HomeSwitchesConfig `mapstructure:"homeSwitches"`
 }
 
 // DefaultRelays contains public Nostr relays used when none are explicitly configured.
@@ -432,6 +473,9 @@ func (c *Config) Validate() error {
 		return err
 	}
 	if err := c.Tunnel.validate(); err != nil {
+		return err
+	}
+	if err := c.HomeSwitches.validate(); err != nil {
 		return err
 	}
 
