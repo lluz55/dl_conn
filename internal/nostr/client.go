@@ -373,3 +373,14 @@ func MarshalJSON(v interface{}) (string, error) {
 	}
 	return string(b), nil
 }
+
+// Authorized returns the public keys allowed to ask for a session. LEGACY-NPUB
+func (c *Client) Authorized() []string {
+	c.authMu.RLock()
+	defer c.authMu.RUnlock()
+	out := make([]string, 0, len(c.authorized))
+	for k := range c.authorized {
+		out = append(out, k)
+	}
+	return out
+}

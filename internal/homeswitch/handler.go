@@ -47,7 +47,24 @@ type Handler struct {
 	keyTTL   time.Duration
 
 	mu   sync.Mutex
-	keys map[string]time.Time // key → expiry
+	keys map[string]accessKey
+}
+
+// accessKey is a switches-only key and the npub behind it. LEGACY-NPUB
+type accessKey struct {
+	expires time.Time
+	owner   string
+}
+
+// RevokeOwner forgets the keys of an npub; "" forgets all of them.
+func (h *Handler) RevokeOwner(owner string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for k, v := range h.keys {
+		if owner == "" || v.owner == owner {
+			delete(h.keys, k)
+		}
+	}
 }
 
 // NewHandler builds the API. A nil client means the feature is not configured:
@@ -56,7 +73,7 @@ func NewHandler(c *Client, sm *auth.SessionManager, tm *auth.TokenManager, keyTT
 	return &Handler{
 		client: c, sessions: sm, tokens: tm, keyTTL: keyTTL,
 		limiter: auth.NewRateLimiter(5, 15, 5*time.Minute),
-		keys:    make(map[string]time.Time),
+		keys:    make(map[string]accessKey),
 	}
 }
 
@@ -269,17 +286,17 @@ func (h *Handler) serveKey(w http.ResponseWriter, r *http.Request) {
 	now := time.Now()
 	h.mu.Lock()
 	var oldest string
-	for k, exp := range h.keys {
-		if now.After(exp) {
+	for k, v := range h.keys {
+		if now.After(v.expires) {
 			delete(h.keys, k)
-		} else if oldest == "" || exp.Before(h.keys[oldest]) {
+		} else if oldest == "" || v.expires.Before(h.keys[oldest].expires) {
 			oldest = k
 		}
 	}
 	if len(h.keys) >= maxKeys {
 		delete(h.keys, oldest)
 	}
-	h.keys[key] = now.Add(h.keyTTL)
+	h.keys[key] = accessKey{expires: now.Add(min(h.keyTTL, auth.MaxLifetime)), owner: h.tokens.Owner(token)}
 	h.mu.Unlock()
 
 	writeJSON(w, http.StatusOK, map[string]string{"key": key})
@@ -288,8 +305,8 @@ func (h *Handler) serveKey(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) validKey(key string) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	exp, ok := h.keys[key]
-	if ok && time.Now().After(exp) {
+	v, ok := h.keys[key]
+	if ok && time.Now().After(v.expires) {
 		delete(h.keys, key)
 		return false
 	}

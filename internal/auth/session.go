@@ -1,25 +1,57 @@
 package auth
 
 import (
+	"bufio"
+	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"log"
 	"net"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 )
 
-// SessionManager manages in-memory session cookies with sliding expiration.
+// Ceilings of every browser session. Configuration may lower them, not raise
+// them.
+const (
+	MaxIdle     = 4 * time.Hour
+	MaxLifetime = 24 * time.Hour
+)
+
+// Cookie names. DeviceCookieName holds a session of a paired device,
+// LegacyCookieName one opened by the npub handshake.
+const (
+	DeviceCookieName = "__Host-dl_session"
+	LegacyCookieName = "dl_conn_session" // LEGACY-NPUB
+)
+
+// SessionManager manages browser sessions: a sliding idle limit, an absolute
+// limit, and an owner (a paired device or a legacy npub) whose removal ends the
+// session and everything still running under it.
 type SessionManager struct {
-	mu       sync.RWMutex
+	mu       sync.Mutex
 	sessions map[string]*Session
 	ttl      time.Duration
+	maxAge   time.Duration
+	now      func() time.Time
+	// devices backs the sessions of paired devices; nil without dl-link.
+	devices DeviceSessions
 	// anonymizeLogs and partitioned mirror the operator's auth.* settings
 	// (see config.AuthConfig). They are read-only after construction.
 	anonymizeLogs bool
 	partitioned   bool
 	embedOrigin   string
+}
+
+// DeviceSessions is the persistent side of the sessions of paired devices.
+type DeviceSessions interface {
+	// Alive reports whether the session still exists and its device is still
+	// paired.
+	Alive(value, device string) bool
+	// End forgets the session.
+	End(value string)
 }
 
 // Options configures a SessionManager beyond its TTL. The zero value is the
@@ -33,6 +65,11 @@ type Options struct {
 	// EmbedOrigin is the origin allowed to frame proxied services; empty
 	// disables embedding. See embed.go.
 	EmbedOrigin string
+	// MaxAge is the absolute lifetime of a session; zero or anything above
+	// MaxLifetime means MaxLifetime.
+	MaxAge time.Duration
+	// Now replaces the clock in tests.
+	Now func() time.Time
 }
 
 // Session represents an authenticated user session.
@@ -40,25 +77,43 @@ type Session struct {
 	ID        string
 	CreatedAt time.Time
 	LastSeen  time.Time
-	// IP is the client address that redeemed the one-time token to create
-	// this session (see ClientIP). ValidateSession requires every later
-	// request carrying the session cookie to come from the same address, so
-	// a copied/leaked cookie alone isn't enough to keep the tunnel-wide
-	// access it grants — see docs/okf/concepts/security.md.
+	// IP is the client address that redeemed the credential to create this
+	// session (see ClientIP). ValidateSession requires every later request
+	// carrying the session cookie to come from the same address, so a
+	// copied/leaked cookie alone isn't enough to keep the tunnel-wide access
+	// it grants — see docs/okf/concepts/security.md.
 	IP string
+	// Owner is the public key of the device or npub the session belongs to.
+	Owner string
+	// Device marks a session of a paired device.
+	Device bool
+
+	ctx    context.Context
+	cancel context.CancelFunc
 }
 
-// NewSessionManager creates a SessionManager with the given session TTL.
+// NewSessionManager creates a SessionManager with the given idle limit.
 func NewSessionManager(ttl time.Duration) *SessionManager {
 	return NewSessionManagerWithOptions(ttl, Options{AnonymizeLogs: true})
 }
 
-// NewSessionManagerWithOptions creates a SessionManager with an explicit TTL
-// and hardening policy.
+// NewSessionManagerWithOptions creates a SessionManager with an explicit idle
+// limit and hardening policy.
 func NewSessionManagerWithOptions(ttl time.Duration, opts Options) *SessionManager {
+	if ttl <= 0 || ttl > MaxIdle {
+		ttl = MaxIdle
+	}
+	if opts.MaxAge <= 0 || opts.MaxAge > MaxLifetime {
+		opts.MaxAge = MaxLifetime
+	}
+	if opts.Now == nil {
+		opts.Now = time.Now
+	}
 	sm := &SessionManager{
 		sessions:      make(map[string]*Session),
 		ttl:           ttl,
+		maxAge:        opts.MaxAge,
+		now:           opts.Now,
 		anonymizeLogs: opts.AnonymizeLogs,
 		partitioned:   opts.Partitioned,
 		embedOrigin:   opts.EmbedOrigin,
@@ -67,70 +122,262 @@ func NewSessionManagerWithOptions(ttl time.Duration, opts Options) *SessionManag
 	return sm
 }
 
-// CreateSession creates a new session bound to r's client address and
-// returns its ID.
-func (sm *SessionManager) CreateSession(r *http.Request) string {
-	b := make([]byte, 32)
-	rand.Read(b)
-	id := base64.URLEncoding.EncodeToString(b)
-
-	now := time.Now()
+// SetDevices connects the sessions of paired devices to their store.
+func (sm *SessionManager) SetDevices(d DeviceSessions) {
 	sm.mu.Lock()
-	sm.sessions[id] = &Session{
-		ID:        id,
-		CreatedAt: now,
-		LastSeen:  now,
-		IP:        ClientIP(r),
-	}
-	sm.mu.Unlock()
+	defer sm.mu.Unlock()
+	sm.devices = d
+}
+
+// Lifetimes returns the idle and absolute limits in force.
+func (sm *SessionManager) Lifetimes() (idle, absolute time.Duration) { return sm.ttl, sm.maxAge }
+
+// CreateSession creates a new session without an owner, bound to r's client
+// address, and returns its ID.
+func (sm *SessionManager) CreateSession(r *http.Request) string {
+	return sm.CreateOwnedSession(r, "")
+}
+
+// CreateOwnedSession is CreateSession for the npub that was issued the token.
+func (sm *SessionManager) CreateOwnedSession(r *http.Request, owner string) string {
+	b := make([]byte, 32)
+	_, _ = rand.Read(b)
+	id := base64.URLEncoding.EncodeToString(b)
+	sm.add(&Session{ID: id, IP: ClientIP(r), Owner: owner})
 	return id
 }
 
-// ValidateSession checks whether r carries a live session cookie for a
-// session still within its TTL and originating from the same client (see
-// sameClient) it was created from, sliding its expiration forward on
-// success.
-func (sm *SessionManager) ValidateSession(r *http.Request) bool {
-	sessionID := sm.GetSessionID(r)
-	if sessionID == "" {
-		return false
-	}
-	ip := ClientIP(r)
+// AddDeviceSession registers the session a paired device just opened.
+func (sm *SessionManager) AddDeviceSession(r *http.Request, value, device string) {
+	sm.add(&Session{ID: value, IP: ClientIP(r), Owner: device, Device: true})
+}
 
+func (sm *SessionManager) add(s *Session) {
 	sm.mu.Lock()
 	defer sm.mu.Unlock()
+	now := sm.now()
+	s.CreatedAt, s.LastSeen = now, now
+	// The ceiling also cuts what is still running under the session.
+	s.ctx, s.cancel = context.WithTimeout(context.Background(), sm.maxAge)
+	sm.sessions[s.ID] = s
+}
 
-	s, ok := sm.sessions[sessionID]
-	if !ok {
-		return false
+type signedDeviceKey struct{}
+
+// WithSignedDevice marks r as signed by a paired device, which then counts as
+// authenticated. Only the code that verified the signature may call it.
+func WithSignedDevice(r *http.Request, device string) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), signedDeviceKey{}, device))
+}
+
+func signedDevice(r *http.Request) string {
+	device, _ := r.Context().Value(signedDeviceKey{}).(string)
+	return device
+}
+
+// credentials lists the session values r presents where each may be used, in
+// order of preference.
+func (sm *SessionManager) credentials(r *http.Request) []string {
+	var out []string
+	add := func(v string) {
+		if v != "" && !slices.Contains(out, v) {
+			out = append(out, v)
+		}
 	}
-	if time.Since(s.LastSeen) > sm.ttl {
-		delete(sm.sessions, sessionID)
-		return false
+	if sessionCookieUsable(r) {
+		for _, name := range []string{DeviceCookieName, LegacyCookieName} {
+			for _, c := range r.CookiesNamed(name) {
+				add(c.Value)
+			}
+		}
+	}
+	// The embedded-frame cookie, only where it is not a CSRF vector.
+	add(sm.embedSessionID(r))
+	if authHeader := r.Header.Get("Authorization"); len(authHeader) > 7 && authHeader[:7] == "Bearer " {
+		add(authHeader[7:])
+	}
+	return out
+}
+
+// lookup returns the live session of value, forgetting an expired one.
+func (sm *SessionManager) lookup(value, ip string) (Session, bool) {
+	sm.mu.Lock()
+	s, ok := sm.sessions[value]
+	if !ok {
+		sm.mu.Unlock()
+		return Session{}, false
+	}
+	now := sm.now()
+	if now.Sub(s.LastSeen) >= sm.ttl || now.Sub(s.CreatedAt) >= sm.maxAge {
+		sm.mu.Unlock()
+		sm.Invalidate(value)
+		return Session{}, false
 	}
 	if !sameClient(s.IP, ip) {
 		// Not deleted: a stolen cookie shouldn't be able to evict the
 		// legitimate session, and a legitimate client whose address
 		// genuinely changed (Wi-Fi/cellular handoff, ISP re-IP) just needs
-		// to redeem a fresh token rather than losing the session outright.
+		// to open a fresh session rather than losing this one outright.
 		log.Printf("session denied: id_prefix=%s bound_ip=%s request_ip=%s reason=ip mismatch",
-			TokenPrefix(sessionID), sm.logIP(s.IP), sm.logIP(ip))
-		return false
+			TokenPrefix(value), sm.logIP(s.IP), sm.logIP(ip))
+		sm.mu.Unlock()
+		return Session{}, false
 	}
-	s.LastSeen = time.Now() // sliding renewal
-	return true
+	found, devices := *s, sm.devices
+	sm.mu.Unlock()
+	// The store is read outside the lock: it is a file.
+	if found.Device && (devices == nil || !devices.Alive(value, found.Owner)) {
+		sm.Invalidate(value)
+		return Session{}, false
+	}
+	sm.mu.Lock()
+	if s := sm.sessions[value]; s != nil {
+		s.LastSeen = now // sliding renewal
+	}
+	sm.mu.Unlock()
+	return found, true
 }
 
-// Invalidate removes a session immediately, regardless of TTL. Used by
-// /auth/logout so a device holding the session can end its own access
-// on demand instead of waiting out the idle timeout.
+func (sm *SessionManager) session(r *http.Request) (Session, bool) {
+	ip := ClientIP(r)
+	for _, value := range sm.credentials(r) {
+		if s, ok := sm.lookup(value, ip); ok {
+			return s, true
+		}
+	}
+	return Session{}, false
+}
+
+// ValidateSession reports whether r is signed by a paired device or carries a
+// live session, sliding its idle limit forward.
+func (sm *SessionManager) ValidateSession(r *http.Request) bool {
+	if signedDevice(r) != "" {
+		return true
+	}
+	_, ok := sm.session(r)
+	return ok
+}
+
+// Invalidate removes a session immediately, regardless of its limits, and cuts
+// what runs under it.
 func (sm *SessionManager) Invalidate(sessionID string) {
 	if sessionID == "" {
 		return
 	}
 	sm.mu.Lock()
-	defer sm.mu.Unlock()
+	s := sm.sessions[sessionID]
 	delete(sm.sessions, sessionID)
+	devices := sm.devices
+	sm.mu.Unlock()
+	if s == nil {
+		return
+	}
+	s.cancel()
+	if s.Device && devices != nil {
+		devices.End(sessionID)
+	}
+}
+
+// Logout ends every session r presents.
+func (sm *SessionManager) Logout(r *http.Request) {
+	for _, value := range sm.credentials(r) {
+		sm.Invalidate(value)
+	}
+}
+
+// RevokeOwner ends every session of a device or npub.
+func (sm *SessionManager) RevokeOwner(owner string) {
+	if owner == "" {
+		return
+	}
+	sm.revoke(func(s *Session) bool { return s.Owner == owner })
+}
+
+// RevokeLegacy ends every session that does not belong to a paired device.
+func (sm *SessionManager) RevokeLegacy() {
+	sm.revoke(func(s *Session) bool { return !s.Device })
+}
+
+func (sm *SessionManager) revoke(match func(*Session) bool) {
+	var ids []string
+	sm.mu.Lock()
+	for id, s := range sm.sessions {
+		if match(s) {
+			ids = append(ids, id)
+		}
+	}
+	sm.mu.Unlock()
+	for _, id := range ids {
+		sm.Invalidate(id)
+	}
+}
+
+// Guard ties a proxied request to the session that authorized it: when the
+// session ends (removal, logout, absolute limit) the request is cancelled and
+// its connection cut, WebSockets and streams included. The caller must serve
+// the returned writer and request, and call done when finished.
+func (sm *SessionManager) Guard(w http.ResponseWriter, r *http.Request) (
+	_ http.ResponseWriter, _ *http.Request, done func()) {
+	s, ok := sm.session(r)
+	if !ok {
+		return w, r, func() {}
+	}
+	ctx, cancel := context.WithCancel(r.Context())
+	g := &guardedWriter{ResponseWriter: w}
+	stop := context.AfterFunc(s.ctx, func() {
+		cancel()
+		g.cut()
+	})
+	return g, r.WithContext(ctx), func() {
+		stop()
+		cancel()
+	}
+}
+
+// guardedWriter remembers a hijacked connection, so that it can be closed.
+type guardedWriter struct {
+	http.ResponseWriter
+	mu   sync.Mutex
+	conn net.Conn
+	dead bool
+}
+
+// Hijack implements http.Hijacker for protocol upgrades.
+func (g *guardedWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	conn, brw, err := http.NewResponseController(g.ResponseWriter).Hijack()
+	if err != nil {
+		return nil, nil, err
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.conn = conn
+	if g.dead {
+		_ = conn.Close()
+	}
+	return conn, brw, nil
+}
+
+// Unwrap keeps flushing and deadlines available.
+func (g *guardedWriter) Unwrap() http.ResponseWriter { return g.ResponseWriter }
+
+func (g *guardedWriter) cut() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.dead = true
+	if g.conn != nil {
+		_ = g.conn.Close()
+		return
+	}
+	// Unblocks a write to a client that stopped reading.
+	_ = http.NewResponseController(g.ResponseWriter).SetWriteDeadline(time.Now())
+}
+
+// IsCredential reports whether value is a session this daemon issued.
+func (sm *SessionManager) IsCredential(value string) bool {
+	sm.mu.Lock()
+	defer sm.mu.Unlock()
+	_, ok := sm.sessions[value]
+	return ok
 }
 
 // sameClient reports whether ip a and ip b should be treated as the same
@@ -189,13 +436,13 @@ func ClientIP(r *http.Request) string {
 // SetSessionCookie writes a secure session cookie to the response.
 func (sm *SessionManager) SetSessionCookie(w http.ResponseWriter, sessionID string) {
 	cookie := &http.Cookie{
-		Name:       "dl_conn_session",
-		Value:      sessionID,
-		Path:       "/",
-		HttpOnly:   true,
-		Secure:     true,
-		SameSite:   http.SameSiteLaxMode,
-		MaxAge:     int(sm.ttl.Seconds()),
+		Name:        LegacyCookieName,
+		Value:       sessionID,
+		Path:        "/",
+		HttpOnly:    true,
+		Secure:      true,
+		SameSite:    http.SameSiteLaxMode,
+		MaxAge:      int(sm.ttl.Seconds()),
 		Partitioned: sm.partitioned,
 	}
 	http.SetCookie(w, cookie)
@@ -206,7 +453,7 @@ func (sm *SessionManager) SetSessionCookie(w http.ResponseWriter, sessionID stri
 // invalidated session ID on its next request.
 func (sm *SessionManager) ClearSessionCookie(w http.ResponseWriter) {
 	http.SetCookie(w, &http.Cookie{
-		Name:        "dl_conn_session",
+		Name:        LegacyCookieName,
 		Value:       "",
 		Path:        "/",
 		HttpOnly:    true,
@@ -226,22 +473,17 @@ func (sm *SessionManager) CookiesPartitioned() bool {
 	return sm.partitioned
 }
 
-// GetSessionID extracts the session ID from the request cookie or
-// Authorization Bearer header.
+// GetSessionID returns the identity r authenticates with: the signing device,
+// else the live session value, else the first value presented.
 func (sm *SessionManager) GetSessionID(r *http.Request) string {
-	// Check cookie
-	cookie, err := r.Cookie("dl_conn_session")
-	if err == nil && cookie.Value != "" && sessionCookieUsable(r) {
-		return cookie.Value
+	if device := signedDevice(r); device != "" {
+		return device
 	}
-	// The embedded-frame cookie, only where it is not a CSRF vector.
-	if id := sm.embedSessionID(r); id != "" {
-		return id
+	if s, ok := sm.session(r); ok {
+		return s.ID
 	}
-	// Check Authorization header
-	authHeader := r.Header.Get("Authorization")
-	if len(authHeader) > 7 && authHeader[:7] == "Bearer " {
-		return authHeader[7:]
+	if c := sm.credentials(r); len(c) > 0 {
+		return c[0]
 	}
 	return ""
 }
@@ -257,11 +499,15 @@ func (sm *SessionManager) cleanupLoop() {
 // Cleanup removes expired sessions.
 func (sm *SessionManager) Cleanup() {
 	sm.mu.Lock()
-	defer sm.mu.Unlock()
-	now := time.Now()
+	now := sm.now()
+	var ids []string
 	for id, s := range sm.sessions {
-		if now.Sub(s.LastSeen) > sm.ttl {
-			delete(sm.sessions, id)
+		if now.Sub(s.LastSeen) >= sm.ttl || now.Sub(s.CreatedAt) >= sm.maxAge {
+			ids = append(ids, id)
 		}
+	}
+	sm.mu.Unlock()
+	for _, id := range ids {
+		sm.Invalidate(id)
 	}
 }

@@ -1,14 +1,18 @@
 { buildGoModule, cloudflared, makeWrapper, lib, ... }:
 
+let
+  version = "0.2.0";
+in
 buildGoModule {
   pname = "dl_conn";
-  version = "0.2.0";
+  inherit version;
 
   src = ./.;
   subPackages = [ "cmd/dl_conn" ];
   # NOT VERIFIED with the dl-link library: go.mod replaces it with a local path
   # that the sandbox cannot see (docs/migracao-dl-link.md).
   vendorHash = "sha256-ZmYOkqjJSWQB035+inDuDpiwo6C3ZyQyFJH2aqDfqAg=";
+  ldflags = [ "-X main.version=${version}" ];
 
   nativeBuildInputs = [ cloudflared makeWrapper ];
 

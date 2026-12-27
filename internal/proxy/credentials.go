@@ -5,6 +5,8 @@ import (
 	"strings"
 
 	"dl_conn/internal/auth"
+
+	"github.com/lluz55/dl_framework_nostr/pkg/link"
 )
 
 // isDaemonCookie reports whether a cookie belongs to dl_conn itself rather
@@ -16,7 +18,7 @@ import (
 // every client is 127.0.0.1.
 func isDaemonCookie(name string) bool {
 	switch name {
-	case "dl_conn_session", auth.EmbedCookieName, serviceCookieName:
+	case auth.DeviceCookieName, auth.LegacyCookieName, auth.EmbedCookieName, serviceCookieName:
 		return true
 	}
 	return strings.HasPrefix(name, "dl_conn_launch_")
@@ -35,6 +37,8 @@ var upstreamIdentityHeaders = []string{
 	"Tailscale-App-Capabilities",
 	auth.TokenHeader,
 	auth.StepUpHeader,
+	// A signed request is a credential of the daemon (link.AuthHeader).
+	link.AuthHeader,
 }
 
 // stripDaemonCredentials removes everything dl_conn uses to authenticate a
@@ -89,5 +93,14 @@ func stripDaemonSetCookies(h http.Header) {
 	h.Del("Set-Cookie")
 	for _, line := range keep {
 		h.Add("Set-Cookie", line)
+	}
+}
+
+// stripSessionBearer drops an Authorization header that carries a session of
+// this daemon, even for a service that receives the header on purpose.
+func stripSessionBearer(req *http.Request, sessions *auth.SessionManager) {
+	scheme, value, _ := strings.Cut(req.Header.Get("Authorization"), " ")
+	if sessions != nil && strings.EqualFold(scheme, "bearer") && sessions.IsCredential(strings.TrimSpace(value)) {
+		req.Header.Del("Authorization")
 	}
 }

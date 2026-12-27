@@ -9,14 +9,15 @@ import (
 
 // TokenManager issues and validates one-time-use tokens with strict TTL.
 type TokenManager struct {
-	mu      sync.Mutex
-	tokens  map[string]tokenEntry
-	ttl     time.Duration
+	mu     sync.Mutex
+	tokens map[string]tokenEntry
+	ttl    time.Duration
 }
 
 type tokenEntry struct {
 	createdAt time.Time
 	used      bool
+	owner     string
 }
 
 // NewTokenManager creates a TokenManager with the given one-time token TTL.
@@ -78,10 +79,8 @@ func (m *TokenManager) ConsumeWithReason(token string) (bool, ConsumeResult) {
 		delete(m.tokens, token)
 		return false, ConsumeExpired
 	}
-	m.tokens[token] = tokenEntry{
-		createdAt: entry.createdAt,
-		used:      true,
-	}
+	entry.used = true
+	m.tokens[token] = entry
 	return true, ConsumeOK
 }
 
@@ -129,3 +128,42 @@ func (m *TokenManager) Cleanup() {
 	}
 }
 
+// IssueFor is Issue for the npub that asked, so that removing it also ends the
+// token. LEGACY-NPUB
+func (m *TokenManager) IssueFor(owner string) (string, time.Duration, error) {
+	token, ttl, err := m.Issue()
+	if err != nil {
+		return "", 0, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	entry := m.tokens[token]
+	entry.owner = owner
+	m.tokens[token] = entry
+	return token, ttl, nil
+}
+
+// Owner returns the npub a token was issued to, "" if unknown.
+func (m *TokenManager) Owner(token string) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.tokens[token].owner
+}
+
+// RevokeOwner forgets the tokens of an npub.
+func (m *TokenManager) RevokeOwner(owner string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for k, v := range m.tokens {
+		if v.owner == owner {
+			delete(m.tokens, k)
+		}
+	}
+}
+
+// RevokeAll forgets every token.
+func (m *TokenManager) RevokeAll() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	clear(m.tokens)
+}

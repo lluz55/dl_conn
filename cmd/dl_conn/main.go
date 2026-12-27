@@ -19,6 +19,7 @@ import (
 
 	"dl_conn/internal/auth"
 	"dl_conn/internal/config"
+	"dl_conn/internal/devicelink"
 	"dl_conn/internal/health"
 	"dl_conn/internal/homeswitch"
 	"dl_conn/internal/metrics"
@@ -144,6 +145,7 @@ func run(cmd *cobra.Command, _ []string) error {
 		AnonymizeLogs: cfg.Auth.LogsIPs(),
 		Partitioned:   cfg.Auth.PartitionedCookies,
 		EmbedOrigin:   cfg.Auth.EmbedOrigin,
+		MaxAge:        cfg.Auth.SessionMaxAge,
 	})
 	if cfg.Auth.EmbedOrigin != "" {
 		log.Printf("embedding enabled: proxied services may be framed by %s", cfg.Auth.EmbedOrigin)
@@ -175,23 +177,9 @@ func run(cmd *cobra.Command, _ []string) error {
 	visibleServices, serviceInfos := buildServiceInfos(cfg.Services)
 
 	// Phase 3: Nostr signaling
-	nsec, err := cfg.GetNsec()
+	nsec, err := loadNsec(cfg)
 	if err != nil {
-		// Try nsec override / file from CLI flags
-		if nsecOverride != "" {
-			nsec = nsecOverride
-		} else if nsecFile != "" {
-			nsecBytes, ferr := os.ReadFile(nsecFile)
-			if ferr != nil {
-				return fmt.Errorf("reading nsec file: %w", ferr)
-			}
-			nsec = strings.TrimSpace(string(nsecBytes))
-			// The file buffer holds the key in the clear; nothing reads it
-			// again, so zero it before it becomes garbage.
-			clear(nsecBytes)
-		} else {
-			return err
-		}
+		return err
 	}
 	nsecHex, err := nostr.DecodeNsec(nsec)
 	if err != nil {
@@ -278,6 +266,20 @@ func run(cmd *cobra.Command, _ []string) error {
 	handler := nostr.NewHandler(client, tokenMgr, tunnelURL, serviceInfos)
 	handler.SetStatusFunc(monitor.Status)
 	handler.SetProbeAll(monitor.ProbeAll)
+
+	// dl-link: paired devices, their sessions and pairing over relays.
+	dl, err := devicelink.New(linkOptions(cfg, nsecHex, func() []string {
+		return publicURLs(cfg, handler.TunnelURL())
+	}))
+	if err != nil {
+		return err
+	}
+	sessionMgr.SetDevices(dl)
+	legacy := &legacyState{client: client, tokens: tokenMgr, sessions: sessionMgr}
+	legacy.set(cfg.LegacyEnabled())
+	handler.SetEnabled(legacy.enabled.Load) // LEGACY-NPUB
+	authHandler.WithTickets(dl).WithLegacy(legacy.enabled.Load)
+	dl.Start(ctx, sessionMgr.RevokeOwner)
 	if telCollector != nil && cfg.Telemetry.ExposeViaNostr {
 		handler.SetTelemetryFunc(func() *nostr.HostTelemetry {
 			snap := telCollector.Latest()
@@ -351,6 +353,7 @@ func run(cmd *cobra.Command, _ []string) error {
 		} else {
 			awaitTunnelReady(ctx, "main tunnel", tunnelURL)
 		}
+		go dl.PublishAddress(ctx)
 		handler.Serve(ctx)
 	}()
 
@@ -370,6 +373,7 @@ func run(cmd *cobra.Command, _ []string) error {
 				awaitTunnelReady(ctx, "rotated tunnel", newURL)
 				handler.SetTunnelURL(newURL)
 				log.Printf("Now advertising %s to clients", newURL)
+				dl.PublishAddress(ctx)
 			}
 		}
 	}()
@@ -383,7 +387,7 @@ func run(cmd *cobra.Command, _ []string) error {
 			log.Printf("reload failed: %v", err)
 			return
 		}
-		if err := client.SetAuthorized(newCfg.Nostr.AuthorizedNpubs); err != nil {
+		if err := legacy.reload(newCfg); err != nil {
 			log.Printf("reload SetAuthorized failed: %v", err)
 		} else {
 			log.Printf("Allowlist reloaded: %d authorized npubs (including host)", client.AuthorizedCount())
@@ -506,7 +510,7 @@ func run(cmd *cobra.Command, _ []string) error {
 	// only meaningful for a caller that already has a session, and a route
 	// that appears and disappears with the config would make the frontend
 	// guess whether 404 means "not enabled" or "not allowed".
-	mux.HandleFunc(auth.StepUpPath, auth.NewStepUpHandler(sessionMgr, stepUp).ServeHTTP)
+	mux.Handle(auth.StepUpPath, dl.Signed(auth.NewStepUpHandler(sessionMgr, stepUp)))
 
 	// Dynamic loopback services use the same Zero-Trust session as configured
 	// services. The handler owns only /local/<port>/ and never accepts a host.
@@ -546,7 +550,7 @@ func run(cmd *cobra.Command, _ []string) error {
 				telHandler = telHandler.WithStepUp(stepUp)
 				log.Println("Telemetry requires a step-up proof (auth.stepUpProtected)")
 			}
-			mux.Handle("/api/host/telemetry", telHandler)
+			mux.Handle("/api/host/telemetry", dl.Signed(telHandler))
 		}
 		// The history route is gated on its own step-up entry, so an operator
 		// can lock the service-availability and tunnel history down without
@@ -556,7 +560,7 @@ func run(cmd *cobra.Command, _ []string) error {
 		if cfg.Auth.RequiresStepUp(historyPath) || (telCollector != nil && cfg.Auth.RequiresStepUp("/api/host/telemetry")) {
 			telHandler = telHandler.WithStepUp(stepUp)
 		}
-		mux.Handle(historyPath, telHandler)
+		mux.Handle(historyPath, dl.Signed(telHandler))
 		// Same caveat as authHandler.RunCleanup above — RunCleanup blocks until
 		// ctx is done and would freeze the rest of startup if called inline.
 		go telHandler.RunCleanup(ctx)
@@ -574,11 +578,15 @@ func run(cmd *cobra.Command, _ []string) error {
 		go switches.Run(ctx)
 	}
 	switchHandler := homeswitch.NewHandler(switches, sessionMgr, tokenMgr, cfg.Auth.SessionTTL)
-	mux.Handle(homeswitch.Path, switchHandler)
-	mux.Handle(homeswitch.KeyPath, switchHandler)
-	mux.Handle(homeswitch.PairingPath, switchHandler)
-	mux.Handle(homeswitch.DevicesPath, switchHandler)
-	mux.Handle(homeswitch.TitlePath, switchHandler)
+	legacy.mu.Lock()
+	legacy.switches = switchHandler
+	legacy.mu.Unlock()
+	signed := dl.Signed(switchHandler)
+	mux.Handle(homeswitch.Path, signed)
+	mux.Handle(homeswitch.KeyPath, signed)
+	mux.Handle(homeswitch.PairingPath, signed)
+	mux.Handle(homeswitch.DevicesPath, signed)
+	mux.Handle(homeswitch.TitlePath, signed)
 	go switchHandler.RunCleanup(ctx)
 
 	// Tunnel URL: returns the current trycloudflare.com URL advertised via
@@ -602,6 +610,17 @@ func run(cmd *cobra.Command, _ []string) error {
 		})
 	})
 
+	// Paired devices: what the page needs besides the dl-link routes.
+	for path, h := range dl.API(func() any {
+		return map[string]any{
+			"tunnel_url":     handler.TunnelURL(),
+			"services":       handler.Services(),
+			"host_telemetry": handler.Telemetry(),
+		}
+	}, legacy.enabled.Load) {
+		mux.Handle(path, h)
+	}
+
 	// Health check
 	mux.HandleFunc("/_healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -609,14 +628,14 @@ func run(cmd *cobra.Command, _ []string) error {
 	})
 
 	server := &http.Server{
-		Addr:         cfg.ListenAddr(),
-		Handler:      loggingMiddleware(mux, sessionMgr),
+		Addr:    cfg.ListenAddr(),
+		Handler: loggingMiddleware(dl.Front(mux, router.Claims, webOrigins(cfg)), sessionMgr),
 		// Only the headers are time-boxed (slowloris). A whole-request
 		// ReadTimeout would also cut request bodies, i.e. any upload to a
 		// proxied service (an APK publish to dl_store) slower than the limit.
 		ReadHeaderTimeout: 30 * time.Second,
 		WriteTimeout:      0, // unlimited for streaming
-		IdleTimeout:  120 * time.Second,
+		IdleTimeout:       120 * time.Second,
 	}
 
 	// Start HTTP server (listens on localhost, cloudflared tunnels to it)

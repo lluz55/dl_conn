@@ -139,6 +139,8 @@ services:
 	}
 }
 
+// Devices are paired now, so an empty allowlist is valid and turns the npub
+// handshake off.
 func TestValidate_EmptyAuthorizedNpubs(t *testing.T) {
 	c := &Config{
 		Nostr: NostrConfig{
@@ -151,9 +153,11 @@ func TestValidate_EmptyAuthorizedNpubs(t *testing.T) {
 			{ID: "hass", Name: "HA", Prefix: "/hass", Target: "http://10.0.66.1:8123"},
 		},
 	}
-	err := c.Validate()
-	if err == nil {
-		t.Fatal("expected error for empty authorized_npubs")
+	if err := c.Validate(); err != nil {
+		t.Fatalf("empty authorized_npubs: %v", err)
+	}
+	if c.LegacyEnabled() {
+		t.Fatal("legacy on without npubs")
 	}
 }
 

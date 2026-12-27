@@ -92,6 +92,7 @@ func (rt *Router) buildProxy(i int) {
 		if !forwardAuthorization {
 			req.Header.Del("Authorization")
 		}
+		stripSessionBearer(req, rt.sessions)
 		// Root-relative dsh APIs need a root-scoped cookie. Never forward
 		// that credential to another proxied service on the shared origin.
 		cookies := req.Cookies()
@@ -342,6 +343,12 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	if rt.isEmbeddedNavigation(r) {
 		r = r.WithContext(context.WithValue(r.Context(), embedNavKey{}, true))
+	}
+
+	if rt.sessions != nil {
+		var done func()
+		w, r, done = rt.sessions.Guard(w, r)
+		defer done()
 	}
 
 	rt.mu.RLock()
@@ -741,3 +748,6 @@ func (rt *Router) RequireAuth(next http.Handler) http.Handler {
 func (rt *Router) NewContext() context.Context {
 	return context.Background()
 }
+
+// Claims reports whether a configured service would serve r.
+func (rt *Router) Claims(r *http.Request) bool { return rt.matchService(r) != nil }

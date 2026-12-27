@@ -113,7 +113,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", origin)
 		w.Header().Set("Access-Control-Allow-Credentials", "true")
 		w.Header().Set("Access-Control-Allow-Methods", "GET, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Dl-Conn-StepUp")
+		w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Dl-Conn-StepUp, X-Nostr-Auth")
 		w.Header().Set("Access-Control-Max-Age", "86400")
 		w.Header().Set("Vary", "Origin")
 	}
@@ -342,4 +342,3 @@ func extractBearer(r *http.Request) string {
 	}
 	return ""
 }
-

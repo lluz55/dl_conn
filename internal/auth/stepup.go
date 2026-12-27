@@ -133,7 +133,7 @@ func (h *StepUpHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sessionID := h.sessions.GetSessionID(r)
-	if sessionID == "" {
+	if !h.sessions.ValidateSession(r) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}

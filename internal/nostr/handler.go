@@ -22,6 +22,7 @@ type Handler struct {
 	statusFn    func(id string) string
 	probeAllFn  func(context.Context)
 	telemetryFn func() *HostTelemetry
+	enabled     func() bool
 
 	statsMu sync.Mutex
 	stats   HandlerStats
@@ -69,6 +70,17 @@ func (h *Handler) reject(reason string) {
 // TokenIssuer generates one-time auth tokens.
 type TokenIssuer interface {
 	Issue() (string, time.Duration, error)
+}
+
+// ownedIssuer records who a token is for, so that removing the npub ends it.
+type ownedIssuer interface {
+	IssueFor(owner string) (string, time.Duration, error)
+}
+
+// SetEnabled makes the handshake depend on enabled; a disabled handler drops
+// every request in silence. LEGACY-NPUB
+func (h *Handler) SetEnabled(enabled func() bool) {
+	h.enabled = enabled
 }
 
 // NewHandler creates a Nostr request handler.
@@ -165,6 +177,11 @@ func (h *Handler) processEvent(ctx context.Context, evt *nostr.Event) {
 		s.LastReceivedAt = time.Now().Format(time.RFC3339)
 	})
 
+	if h.enabled != nil && !h.enabled() {
+		h.reject("legacy npub handshake is off")
+		return
+	}
+
 	senderPubHex, plaintext, err := h.client.ParseEvent(evt)
 	if err != nil {
 		// Unauthorized sender → no response, no error leaked to the caller.
@@ -194,7 +211,13 @@ func (h *Handler) processEvent(ctx context.Context, evt *nostr.Event) {
 		h.probeAllFn(probeCtx)
 	}
 
-	token, ttl, err := h.tokenIssuer.Issue()
+	var token string
+	var ttl time.Duration
+	if owned, ok := h.tokenIssuer.(ownedIssuer); ok {
+		token, ttl, err = owned.IssueFor(senderPubHex)
+	} else {
+		token, ttl, err = h.tokenIssuer.Issue()
+	}
 	if err != nil {
 		h.reject("issuing token: " + err.Error())
 		return
@@ -223,4 +246,15 @@ func (h *Handler) processEvent(ctx context.Context, evt *nostr.Event) {
 		s.LastAdvertisedURL = tunnelURL
 	})
 	log.Printf("nostr: answered discovery from %s with url=%s", senderPubHex, tunnelURL)
+}
+
+// Services returns the advertised services with their current health.
+func (h *Handler) Services() []ServiceInfo { return h.servicesWithStatus() }
+
+// Telemetry returns the host telemetry offered to clients, nil when off.
+func (h *Handler) Telemetry() *HostTelemetry {
+	if h.telemetryFn == nil {
+		return nil
+	}
+	return h.telemetryFn()
 }

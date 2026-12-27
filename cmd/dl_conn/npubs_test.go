@@ -139,10 +139,10 @@ func TestNpubsCmd_Execution(t *testing.T) {
 	if cmd.Use != "npubs" {
 		t.Errorf("expected 'npubs', got %q", cmd.Use)
 	}
-	// Should have exactly one subcommand: add.
+	// add and remove.
 	commands := cmd.Commands()
-	if len(commands) != 1 {
-		t.Fatalf("expected 1 subcommand (add), got %d", len(commands))
+	if len(commands) != 2 {
+		t.Fatalf("expected 2 subcommands, got %d", len(commands))
 	}
 	if commands[0].Use != "add <npub>" {
 		t.Errorf("expected subcommand 'add <npub>', got %q", commands[0].Use)

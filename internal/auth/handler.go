@@ -19,9 +19,9 @@ import (
 // requests, one redemption) ever needs, and far below what a token oracle
 // needs to be useful.
 const (
-	defaultRatePerSec     = 10
-	defaultRateBurst      = 20
-	rateLimiterIdleTTL    = 5 * time.Minute
+	defaultRatePerSec  = 10
+	defaultRateBurst   = 20
+	rateLimiterIdleTTL = 5 * time.Minute
 )
 
 // AuthHandler is the HTTP handler for the /auth endpoint.
@@ -30,6 +30,10 @@ type AuthHandler struct {
 	sessions *SessionManager
 	// failures throttles failed redemptions only; see failureThrottle.
 	failures *failureThrottle
+	// tickets redeems the session tickets of paired devices; nil without them.
+	tickets TicketRedeemer
+	// legacy reports whether one-time tokens are accepted; nil means yes.
+	legacy func() bool
 }
 
 // NewAuthHandler creates a new AuthHandler with the default /auth rate limit.
@@ -46,6 +50,25 @@ func NewAuthHandlerWithRateLimit(tokens *TokenManager, sessions *SessionManager,
 		sessions: sessions,
 		failures: newFailureThrottle(perSec, burst),
 	}
+}
+
+// TicketRedeemer turns the one-time ticket of a paired device into a session.
+type TicketRedeemer interface {
+	// Redeem spends ticket and returns the new session value, its device and
+	// the same-origin path to continue at.
+	Redeem(r *http.Request, ticket, next string) (value, device, location string, ok bool)
+}
+
+// WithTickets accepts the session tickets of paired devices on /auth.
+func (h *AuthHandler) WithTickets(t TicketRedeemer) *AuthHandler {
+	h.tickets = t
+	return h
+}
+
+// WithLegacy makes one-time tokens depend on enabled. LEGACY-NPUB
+func (h *AuthHandler) WithLegacy(enabled func() bool) *AuthHandler {
+	h.legacy = enabled
+	return h
 }
 
 // RunCleanup reclaims rate-limit buckets for clients that stopped calling,
@@ -89,6 +112,10 @@ const getTokenSunset = "Wed, 01 Jul 2026 00:00:00 GMT"
 // link ends at "log in and continue" rather than on a raw error page.
 // Everything else still gets the machine-readable 400/401.
 func (h *AuthHandler) HandleAuth(w http.ResponseWriter, r *http.Request) {
+	if ticket, next := ticketFrom(r); ticket != "" && h.tickets != nil {
+		h.redeemTicket(w, r, ticket, next)
+		return
+	}
 	// Already authenticated in this browser (e.g. a second service link reusing
 	// the same one-time token after the first one consumed it): honor the
 	// existing session instead of failing on token replay.
@@ -114,6 +141,12 @@ func (h *AuthHandler) HandleAuth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if h.legacy != nil && !h.legacy() {
+		h.reject(w, r, redirect, http.StatusUnauthorized, "invalid or expired token")
+		return
+	}
+
+	owner := h.tokens.Owner(token)
 	if ok, reason := h.tokens.ConsumeWithReason(token); !ok {
 		// Only failures are charged (see failureThrottle): a valid token is
 		// redeemed even while someone else floods this endpoint — behind a
@@ -152,7 +185,7 @@ func (h *AuthHandler) HandleAuth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sessionID := h.sessions.CreateSession(r)
+	sessionID := h.sessions.CreateOwnedSession(r, owner)
 	if h.sessions.EmbedRedemption(r) {
 		h.sessions.SetEmbedCookie(w, sessionID)
 	} else {
@@ -309,8 +342,9 @@ func (h *AuthHandler) HandleLogout(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	h.sessions.Invalidate(h.sessions.GetSessionID(r))
+	h.sessions.Logout(r)
 	h.sessions.ClearSessionCookie(w)
+	h.sessions.ClearDeviceCookie(w)
 	w.WriteHeader(http.StatusNoContent)
 }
 

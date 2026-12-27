@@ -38,6 +38,7 @@ func newNpubsCmd() *cobra.Command {
 	}
 
 	cmd.AddCommand(newNpubsAddCmd())
+	cmd.AddCommand(newNpubsRemoveCmd())
 	return cmd
 }
 
@@ -218,7 +219,7 @@ func isCLIInvocation(pid int) bool {
 	}
 	for _, arg := range strings.Split(string(raw), "\x00") {
 		switch arg {
-		case "npubs", "keygen":
+		case "npubs", "keygen", "pair", "devices":
 			return true
 		}
 	}
@@ -242,4 +243,37 @@ func signalPID(pid int) error {
 }
 func init() {
 	rootCmd.AddCommand(newNpubsCmd())
+}
+
+// newNpubsRemoveCmd takes an npub off the allowlist. The reload ends that
+// person's sessions, tokens and switch keys. LEGACY-NPUB
+func newNpubsRemoveCmd() *cobra.Command {
+	var noReload bool
+	var pid int
+	cmd := &cobra.Command{
+		Use:   "remove <npub>",
+		Short: "Remove an npub from the authorized allowlist and end its sessions",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			removed, err := config.RemoveAuthorizedNpub(configPath, args[0])
+			if err != nil {
+				return err
+			}
+			if !removed {
+				_, _ = fmt.Fprintln(cmd.OutOrStdout(), "not in the list")
+				return nil
+			}
+			_, _ = fmt.Fprintln(cmd.OutOrStdout(), "removed")
+			if noReload {
+				return nil
+			}
+			if _, err := reloadDaemon(pid); err != nil {
+				return fmt.Errorf("saved, but the daemon was not reloaded (its sessions are still open): %w", err)
+			}
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&noReload, "no-reload", false, "skip sending SIGHUP to the daemon")
+	cmd.Flags().IntVar(&pid, "pid", 0, "PID of the daemon to signal")
+	return cmd
 }

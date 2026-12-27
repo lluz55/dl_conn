@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"dl_conn/internal/nostr"
+
+	"github.com/lluz55/dl_framework_nostr/pkg/link"
 	"github.com/spf13/viper"
 
 	"gopkg.in/yaml.v3"
@@ -24,6 +26,8 @@ type NostrConfig struct {
 	Relays          []string `mapstructure:"relays"`
 	AuthorizedNpubs []string `mapstructure:"authorizedNpubs"`
 	FallbackNip04   bool     `mapstructure:"fallbackNip04"`
+	// RelaysConfigured is set by Load when the operator listed relays.
+	RelaysConfigured bool `mapstructure:"-"`
 }
 
 // TunnelConfig holds Cloudflare Tunnel settings.
@@ -243,6 +247,13 @@ type AuthConfig struct {
 	// step-up proof. Empty (the default) keeps every route protected by the
 	// session alone, which is today's behavior.
 	StepUpProtected []string `mapstructure:"stepUpProtected"`
+	// SessionMaxAge is the absolute lifetime of a browser session; it can
+	// only be lowered from the 24 h default. SessionTTL is its idle limit.
+	SessionMaxAge time.Duration `mapstructure:"sessionMaxAge"`
+	// LegacyNpubs keeps the npub allowlist, the kind 4 handshake and its
+	// one-time tokens working. Absent means on while authorizedNpubs is not
+	// empty. LEGACY-NPUB
+	LegacyNpubs *bool `mapstructure:"legacyNpubs"`
 }
 
 // LogsIPs reports whether client addresses are anonymized in the daemon log.
@@ -261,6 +272,30 @@ func (a *AuthConfig) RequiresStepUp(path string) bool {
 		}
 	}
 	return false
+}
+
+// LegacyEnabled reports whether the npub handshake and its tokens work.
+// LEGACY-NPUB
+func (c *Config) LegacyEnabled() bool {
+	if c.Auth.LegacyNpubs != nil {
+		return *c.Auth.LegacyNpubs
+	}
+	return len(c.Nostr.AuthorizedNpubs) > 0
+}
+
+// LinkConfig configures device pairing (dl-link).
+type LinkConfig struct {
+	// StateDir holds link.json (devices, codes, sessions). Empty means
+	// $STATE_DIRECTORY, else the directory of the config file.
+	StateDir string `mapstructure:"stateDir"`
+	// URLs are further public base URLs of the daemon, besides the tunnel.
+	URLs []string `mapstructure:"urls"`
+	// WebOrigins are origins allowed to call the signed API from another
+	// site, such as the GitHub Pages copy of the page.
+	WebOrigins []string `mapstructure:"webOrigins"`
+	// TypedCodeRelays replaces the relays where the invite of a typed code
+	// is published (default: the configured and the default relays).
+	TypedCodeRelays []string `mapstructure:"typedCodeRelays"`
 }
 
 // TelemetryConfig holds host telemetry collection settings.
@@ -329,19 +364,12 @@ type Config struct {
 	Telemetry    TelemetryConfig    `mapstructure:"telemetry"`
 	Prometheus   PrometheusConfig   `mapstructure:"prometheus"`
 	HomeSwitches HomeSwitchesConfig `mapstructure:"homeSwitches"`
+	Link         LinkConfig         `mapstructure:"link"`
 }
 
-// DefaultRelays contains public Nostr relays used when none are explicitly configured.
-var DefaultRelays = []string{
-	"wss://relay.damus.io",
-	"wss://nos.lol",
-	"wss://relay.nostr.band",
-	"wss://relay.primal.net",
-	"wss://nostr.mom",
-	"wss://relay.snort.social",
-	"wss://nostr.oxtr.dev",
-	"wss://nostr.land",
-}
+// DefaultRelays are the relays used when none are configured: the dl-link
+// default list.
+var DefaultRelays = link.DefaultRelays()
 
 // Load reads configuration from a YAML file and/or environment variables,
 // merges drop-in services from services.d if present, validates it, and returns
@@ -357,6 +385,8 @@ func LoadWithServicesDir(configPath, servicesDirOverride string) (*Config, error
 
 	v.SetEnvPrefix("DL_CONN")
 	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
+	// Unmarshal only sees an unset key when it is bound.
+	_ = v.BindEnv("auth.legacyNpubs") // LEGACY-NPUB
 	v.AutomaticEnv()
 
 	if configPath != "" {
@@ -371,7 +401,6 @@ func LoadWithServicesDir(configPath, servicesDirOverride string) (*Config, error
 	}
 
 	// defaults
-	v.SetDefault("nostr.relays", DefaultRelays)
 	v.SetDefault("tunnel.listenPort", 9099)
 	v.SetDefault("tunnel.cloudflaredPath", "cloudflared")
 	v.SetDefault("tunnel.autoStart", true)
@@ -397,6 +426,7 @@ func LoadWithServicesDir(configPath, servicesDirOverride string) (*Config, error
 		return nil, fmt.Errorf("decoding config: %w", err)
 	}
 
+	cfg.Nostr.RelaysConfigured = len(cfg.Nostr.Relays) > 0
 	if len(cfg.Nostr.Relays) == 0 {
 		cfg.Nostr.Relays = make([]string, len(DefaultRelays))
 		copy(cfg.Nostr.Relays, DefaultRelays)
@@ -489,9 +519,6 @@ func (c *Config) Validate() error {
 		if strings.TrimSpace(n) == "" {
 			return errors.New("authorized_npubs contains an empty entry")
 		}
-	}
-	if len(c.Nostr.AuthorizedNpubs) == 0 {
-		return errors.New("at least one authorized_npub must be configured")
 	}
 
 	if len(c.Nostr.Relays) == 0 {
@@ -842,4 +869,55 @@ func (t TunnelConfig) RequireTokenFile() error {
 		return errors.New("tunnel.mode named needs a connector token: set tunnel.tokenFile or pass --tunnel-token-file")
 	}
 	return nil
+}
+
+// RemoveAuthorizedNpub deletes npub from nostr.authorizedNpubs, atomically and
+// keeping comments. It reports whether it was there. LEGACY-NPUB
+func RemoveAuthorizedNpub(path, npub string) (bool, error) {
+	hexPub, err := nostr.DecodeNpub(npub)
+	if err != nil {
+		return false, fmt.Errorf("invalid npub: %w", err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return false, fmt.Errorf("reading config: %w", err)
+	}
+	var doc yaml.Node
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return false, fmt.Errorf("parsing config: %w", err)
+	}
+	if len(doc.Content) == 0 {
+		return false, errors.New("config is empty")
+	}
+	_, nostrNode := findMapKey(doc.Content[0], "nostr")
+	if nostrNode == nil {
+		return false, errors.New("config has no 'nostr' key")
+	}
+	_, list := findMapKey(nostrNode, "authorizedNpubs")
+	if list == nil {
+		return false, nil
+	}
+	kept := list.Content[:0:0]
+	for _, item := range list.Content {
+		if h, err := nostr.DecodeNpub(strings.TrimSpace(item.Value)); err != nil || h != hexPub {
+			kept = append(kept, item)
+		}
+	}
+	if len(kept) == len(list.Content) {
+		return false, nil
+	}
+	list.Content = kept
+	out, err := yaml.Marshal(&doc)
+	if err != nil {
+		return false, fmt.Errorf("marshalling config: %w", err)
+	}
+	return true, replaceConfig(path, out)
+}
+
+// replaceConfig validates data as a whole configuration and writes it.
+func replaceConfig(path string, data []byte) error {
+	if err := validateConfigBytes(data); err != nil {
+		return fmt.Errorf("resulting config is invalid, aborting: %w", err)
+	}
+	return atomicWrite(path, data)
 }

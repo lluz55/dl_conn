@@ -111,6 +111,31 @@ in
       description = mdDoc "Environment file containing environment variables (e.g. DL_CONN_NOSTR_NSEC).";
     };
 
+    stateDir = mkOption {
+      type = types.str;
+      default = "/var/lib/dl-conn";
+      description = mdDoc ''
+        Directory of the paired devices (`link.json`). It must persist across
+        rebuilds.
+      '';
+    };
+
+    legacyNpubs = mkOption {
+      type = types.nullOr types.bool;
+      default = null;
+      description = mdDoc ''
+        Keep the old npub handshake and its one-time tokens (`auth.legacyNpubs`).
+        `null` leaves the configuration file in charge: on while
+        `nostr.authorizedNpubs` is not empty.
+
+        To publish the daemon with Tailscale Funnel, use the dl-link library's
+        module, one node per app, instead of hand-written units:
+        `services.dl-link.nodes.dl-conn = { port = 9099; service = "dl-conn.service"; };`
+        (public port 443, only the app port reachable), with `tunnel.mode =
+        "external"` and `tunnel.publicURL` set. See docs/migracao-dl-link.md.
+      '';
+    };
+
     servicesDir = mkOption {
       type = types.nullOr (types.either types.path types.str);
       default = null;
@@ -156,6 +181,17 @@ in
       }
     ];
 
+    # "sudo dl-conn-ctl pair" and "sudo dl-conn-ctl devices list": the command
+    # line with the service's configuration, key and state.
+    environment.systemPackages = [
+      (pkgs.writeShellScriptBin "dl-conn-ctl" ''
+        exec ${cfg.package}/bin/dl_conn "$@" \
+          --config ${finalConfigFile} \
+          ${lib.optionalString (cfg.secretFile != null) "--nsec-file ${toString cfg.secretFile}"} \
+          --state-dir ${lib.escapeShellArg cfg.stateDir}
+      '')
+    ];
+
     systemd.services.dl-conn = {
       description = "dl_conn — Cloudflare Tunnel + Nostr Signaling Gateway";
       wantedBy = [ "multi-user.target" ];
@@ -166,6 +202,7 @@ in
         ExecStart = ''
           ${cfg.package}/bin/dl_conn \
             --config ${finalConfigFile} \
+            --state-dir ${lib.escapeShellArg cfg.stateDir} \
             ${lib.optionalString (cfg.secretFile != null) "--nsec-file ${toString cfg.secretFile}"} \
             ${lib.optionalString (cfg.tunnelTokenFile != null) "--tunnel-token-file %d/cloudflare-tunnel-token"} \
             ${lib.optionalString (cfg.servicesDir != null) "--services-dir ${toString cfg.servicesDir}"} \
@@ -182,7 +219,9 @@ in
           # to ./web, which is the local dev convention but wrong under
           # systemd where WorkingDirectory=/var/lib/dl-conn has no web/.
           "DL_CONN_WEB_DIR=${cfg.package}/share/web"
-        ];
+        ]
+          ++ lib.optional (cfg.legacyNpubs != null)
+            "DL_CONN_AUTH_LEGACYNPUBS=${boolToString cfg.legacyNpubs}";
         EnvironmentFile = lib.optional (cfg.environmentFile != null) cfg.environmentFile;
         # DynamicUser cannot read a root-owned secret directly; systemd copies
         # it into the per-unit credentials directory (%d) instead.
@@ -196,7 +235,7 @@ in
         ProtectHome = true;
         StateDirectory = "dl-conn";
         WorkingDirectory = "/var/lib/dl-conn";
-        ReadWritePaths = [ "/var/lib/dl-conn" ];
+        ReadWritePaths = lib.unique [ "/var/lib/dl-conn" cfg.stateDir ];
         # BindReadOnlyPaths (não ReadOnlyPaths) para que servicesDir funcione
         # quando o caminho vive sob /home/<user>/... — sob ProtectHome=true,
         # ReadOnlyPaths não atravessa o tmpfs que systemd monta sobre /home,
