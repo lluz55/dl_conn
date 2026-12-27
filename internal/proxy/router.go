@@ -292,7 +292,8 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// credentials regardless of crossorigin, so the session cookie never
 	// reaches this request; a manifest only carries public metadata (icon,
 	// name, theme color), so exempting it is safe.
-	if !strings.HasSuffix(r.URL.Path, ".webmanifest") &&
+	public := strings.HasSuffix(r.URL.Path, ".webmanifest")
+	if !public &&
 		(rt.sessions == nil || !rt.sessions.ValidateSession(r)) {
 		log.Printf("auth denied: path=%q remote=%s reason=missing or invalid session",
 			r.URL.Path, rt.clientIPForLog(r))
@@ -347,8 +348,13 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	if rt.sessions != nil {
 		var done func()
-		w, r, done = rt.sessions.Guard(w, r)
+		var ok bool
+		w, r, done, ok = rt.sessions.Guard(w, r)
 		defer done()
+		if !ok && !public {
+			http.Error(w, "forbidden: authenticate at /auth", http.StatusForbidden)
+			return
+		}
 	}
 
 	rt.mu.RLock()

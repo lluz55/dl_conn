@@ -315,12 +315,14 @@ func (sm *SessionManager) revoke(match func(*Session) bool) {
 // Guard ties a proxied request to the session that authorized it: when the
 // session ends (removal, logout, absolute limit) the request is cancelled and
 // its connection cut, WebSockets and streams included. The caller must serve
-// the returned writer and request, and call done when finished.
+// the returned writer and request, and call done when finished. ok is false
+// when r has no live session, also if it ended just after ValidateSession: the
+// request must then be refused, or it would run with nothing to cut it.
 func (sm *SessionManager) Guard(w http.ResponseWriter, r *http.Request) (
-	_ http.ResponseWriter, _ *http.Request, done func()) {
+	_ http.ResponseWriter, _ *http.Request, done func(), ok bool) {
 	s, ok := sm.session(r)
 	if !ok {
-		return w, r, func() {}
+		return w, r, func() {}, false
 	}
 	ctx, cancel := context.WithCancel(r.Context())
 	g := &guardedWriter{ResponseWriter: w}
@@ -331,7 +333,7 @@ func (sm *SessionManager) Guard(w http.ResponseWriter, r *http.Request) (
 	return g, r.WithContext(ctx), func() {
 		stop()
 		cancel()
-	}
+	}, true
 }
 
 // guardedWriter remembers a hijacked connection, so that it can be closed.

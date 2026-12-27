@@ -103,8 +103,12 @@ func (p *DynamicPortProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			port, req.URL.Path, p.clientIPForLog(req), err)
 		writeDynamicPortError(w, http.StatusBadGateway, "upstream service unavailable")
 	}
-	w, r, done := p.sessions.Guard(w, r)
+	w, r, done, ok := p.sessions.Guard(w, r)
 	defer done()
+	if !ok {
+		writeDynamicPortError(w, http.StatusForbidden, "forbidden: authenticate at /auth")
+		return
+	}
 	proxy.ServeHTTP(w, r)
 }
 
