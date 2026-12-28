@@ -39,6 +39,7 @@ func newNpubsCmd() *cobra.Command {
 
 	cmd.AddCommand(newNpubsAddCmd())
 	cmd.AddCommand(newNpubsRemoveCmd())
+	cmd.AddCommand(newNpubsListCmd())
 	return cmd
 }
 
@@ -118,7 +119,7 @@ func runNpubsAdd(npub string, opts npubsAddOptions, w io.Writer, ew io.Writer) e
 
 	// Send SIGHUP to the daemon to hot-reload the allowlist.
 	if added && !opts.noReload {
-		pid, reloadErr := reloadDaemon(opts.pid)
+		pid, reloadErr := signalDaemon(opts.pid)
 		if reloadErr != nil {
 			_, _ = fmt.Fprintf(ew, "Warning: could not reload the daemon: %v\n", reloadErr)
 			_, _ = fmt.Fprintf(ew, "The npub is saved; it takes effect on the daemon's next start.\n")
@@ -219,7 +220,7 @@ func isCLIInvocation(pid int) bool {
 	}
 	for _, arg := range strings.Split(string(raw), "\x00") {
 		switch arg {
-		case "npubs", "keygen", "pair", "devices":
+		case "npubs", "keygen", "pair", "devices", "admin", "npubs-helper", "init", "status", "diagnostics":
 			return true
 		}
 	}
@@ -267,7 +268,7 @@ func newNpubsRemoveCmd() *cobra.Command {
 			if noReload {
 				return nil
 			}
-			if _, err := reloadDaemon(pid); err != nil {
+			if _, err := signalDaemon(pid); err != nil {
 				return fmt.Errorf("saved, but the daemon was not reloaded (its sessions are still open): %w", err)
 			}
 			return nil

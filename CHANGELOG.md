@@ -11,6 +11,10 @@ arquivo não é lido por nenhum código.
 
 ### Adicionado
 
+- **`dl_conn admin tui`:** administração numa tela do terminal, e os comandos
+  `init`, `status`, `diagnostics` e `npubs list`.
+- Editar o `config.yaml` como root mantém o dono do arquivo (antes passava a
+  ser do root), e duas edições ao mesmo tempo não se perdem.
 - **Aparelhos pareados (dl-link v1):** `dl_conn pair` e `dl_conn devices`, telas
   "Conectar aparelho" e "Aparelhos", pareamento por QR, link ou código digitado.
   A página gera a própria chave; não pede nsec.

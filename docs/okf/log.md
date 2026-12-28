@@ -1885,3 +1885,12 @@ No mesmo passo, o servidor HTTP principal trocou `ReadTimeout: 30s` por
 `ReadHeaderTimeout: 30s`: o primeiro limitava a leitura do corpo inteiro e
 cortaria qualquer upload para um serviço proxiado (um APK grande pelo Funnel)
 que levasse mais de 30 s. A proteção contra slowloris continua no cabeçalho.
+
+## 2026-12-28 — administração pelo terminal (`dl_conn admin tui`)
+
+A tela usa o motor `pkg/admintui` do dl-link e as mesmas funções da linha de
+comando; um teste falha se um comando ficar de fora. Aberta como root, larga o
+root para o dono da pasta de estado, exceto a edição das npubs, que fica num
+processo auxiliar com a identidade de quem abriu (o mesmo de `npubs add`).
+Edições do `config.yaml` travam a pasta (`flock`) e preservam o dono.
+Comandos novos: `init`, `status`, `diagnostics`, `npubs list`.

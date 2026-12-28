@@ -11,7 +11,8 @@ pareado uma vez e pode ser removido sozinho.
    gravável. No NixOS é `/var/lib/dl-conn`. Se o config fica em pasta só de
    leitura e não há `$STATE_DIRECTORY`, use `link.stateDir` ou `--state-dir`.
 3. **Pareie cada aparelho uma vez.** No servidor: `dl_conn pair` (no NixOS,
-   `sudo dl-conn-ctl pair`). Abra o link ou leia o QR no aparelho, ou digite o
+   `sudo dl-conn-ctl pair`; ou
+   `sudo dl-conn-ctl admin tui`, que faz o mesmo numa tela). Abra o link ou leia o QR no aparelho, ou digite o
    código em "Conectar aparelho". Depois do primeiro, use "Adicionar aparelho".
 4. **Página no GitHub Pages:** publique a nova cópia e ponha a origem dela em
    `link.webOrigins` (ou `auth.embedOrigin`).
@@ -59,7 +60,8 @@ Quando a biblioteca for publicada:
 
 1. reverta esse commit (ou apague o `replace` e rode
    `go get github.com/lluz55/dl_framework_nostr@<versão>`);
-2. atualize o `vendorHash` em `dl-conn.nix`.
+2. atualize o `vendorHash` em `dl-conn.nix` (o `go.mod` ganhou o Bubble Tea
+   da tela de administração).
 
 **Até lá o build do Nix não funciona:** o sandbox não enxerga o caminho local, e
 o `vendorHash` atual não foi verificado.

@@ -636,6 +636,9 @@ func (s *ServiceConfig) Validate() error {
 	return nil
 }
 
+// ErrNoNsec is returned when neither nsec nor nsecFile is set.
+var ErrNoNsec = errors.New("no nsec configured")
+
 // GetNsec resolves the Nostr private key from nsec or nsecFile.
 func (c *Config) GetNsec() (string, error) {
 	if c.Nostr.Nsec != "" {
@@ -648,7 +651,7 @@ func (c *Config) GetNsec() (string, error) {
 		}
 		return strings.TrimSpace(string(b)), nil
 	}
-	return "", errors.New("no nsec configured")
+	return "", ErrNoNsec
 }
 
 // PortString returns the listen port as a string for net.Listen.
@@ -683,6 +686,11 @@ func AddAuthorizedNpub(path, npub string) (bool, error) {
 	}
 
 	// Read + parse the YAML as a Node tree.
+	unlock, err := lockEdits(path)
+	if err != nil {
+		return false, err
+	}
+	defer unlock()
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return false, fmt.Errorf("reading config: %w", err)
@@ -794,6 +802,7 @@ func atomicWrite(path string, data []byte) error {
 	// Preserve original permissions.
 	if info, err := os.Stat(path); err == nil {
 		_ = tmpFile.Chmod(info.Mode())
+		keepOwner(tmpFile, info)
 	}
 
 	if _, err := tmpFile.Write(data); err != nil {
@@ -878,6 +887,11 @@ func RemoveAuthorizedNpub(path, npub string) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("invalid npub: %w", err)
 	}
+	unlock, err := lockEdits(path)
+	if err != nil {
+		return false, err
+	}
+	defer unlock()
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return false, fmt.Errorf("reading config: %w", err)

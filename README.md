@@ -36,6 +36,23 @@ dl_conn --config config.yaml
 
 O daemon escuta em `localhost` por padrão (porta configurável); o túnel da Cloudflare o expõe publicamente.
 
+## Administração pelo terminal
+
+```bash
+dl_conn admin tui --config config.yaml   # no NixOS: sudo dl-conn-ctl admin tui
+```
+
+Uma tela com o mesmo que a linha de comando faz: primeiro uso ("Iniciar"), estado, aparelhos (QR e código), npubs do login antigo, diagnóstico e geração de chaves. Aberta como root, passa a rodar como o dono da pasta de estado; só a edição das npubs continua como quem a abriu, como em `npubs add`.
+
+Os mesmos passos como comandos:
+
+```bash
+dl_conn init --service casa=http://127.0.0.1:8123   # cria config e chave; nunca sobrescreve
+dl_conn status
+dl_conn diagnostics
+dl_conn npubs list
+```
+
 ## Configuração
 
 Copie `config.example.yaml` para `config.yaml` e ajuste:

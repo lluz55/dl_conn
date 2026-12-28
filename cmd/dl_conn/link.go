@@ -7,16 +7,12 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"net"
-	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"dl_conn/internal/auth"
@@ -202,81 +198,58 @@ func runLinkCommand(args []string, out io.Writer) error {
 	if err != nil {
 		return errors.New("decoding nsec: invalid daemon key")
 	}
-	// Files written by root would be unreadable to the daemon's user.
-	if err := becomeOwnerOf(resolveStateDir(cfg)); err != nil {
+	if err := enterStateDir(resolveStateDir(cfg)); err != nil {
 		return err
 	}
 	urls := publicURLs(cfg, currentTunnelURL(cfg))
-	l, err := devicelink.New(linkOptions(cfg, secretHex, func() []string { return urls }))
+	l, err := openLink(cfg, secretHex, func() []string { return urls })
 	if err != nil {
 		return err
 	}
 	return linkcli.Run(args, out, l.Server, l.Nostr, linkcli.Options{Command: "dl_conn", QR: drawQR})
 }
 
-// drawQR prints the invite as a QR code, as a web address when it has one so
-// that a phone camera opens it.
-func drawQR(out io.Writer, content string) {
+// openLink opens the dl-link side of the daemon.
+func openLink(cfg *config.Config, secretHex string, urls func() []string) (*devicelink.Link, error) {
+	o := linkOptions(cfg, secretHex, urls)
+	if testRelays != nil {
+		o.Relays, o.TypedCodeRelays = testRelays, testRelays
+	}
+	return devicelink.New(o)
+}
+
+// testRelays keeps tests on the loopback interface.
+var testRelays []string
+
+// webInvite is the invite as a web address, when it has one, so that a phone
+// camera opens it.
+func webInvite(content string) (string, bool) {
 	if inv, err := link.ParseInvite(content, devicelink.App); err == nil && inv.URL != "" {
 		if web, err := inv.EncodeWeb(inv.URL); err == nil {
-			content = web
-			defer func() { _, _ = fmt.Fprintf(out, "Ou abra no navegador: %s\n", web) }()
+			return web, true
 		}
+	}
+	return "", false
+}
+
+// drawQR prints the invite as a QR code.
+func drawQR(out io.Writer, content string) {
+	if web, ok := webInvite(content); ok {
+		content = web
+		defer func() { _, _ = fmt.Fprintf(out, "Ou abra no navegador: %s\n", web) }()
 	}
 	qrterminal.GenerateHalfBlock(content, qrterminal.M, out)
 }
 
 // currentTunnelURL asks the running daemon, falling back to the configured URL.
 func currentTunnelURL(cfg *config.Config) string {
-	host := cfg.Tunnel.ListenAddress
-	if ip := net.ParseIP(host); ip == nil || ip.IsUnspecified() {
-		host = "127.0.0.1"
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	address := "http://" + net.JoinHostPort(host, strconv.Itoa(cfg.Tunnel.ListenPort)) + "/api/host/tunnel-url"
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
-	if err == nil {
-		if res, err := http.DefaultClient.Do(req); err == nil {
-			defer func() { _ = res.Body.Close() }()
-			var out struct {
-				URL string `json:"url"`
-			}
-			if json.NewDecoder(io.LimitReader(res.Body, 4096)).Decode(&out) == nil && out.URL != "" {
-				return out.URL
-			}
+	if b, err := daemonGet(context.Background(), daemonURL(cfg, 0)+"/api/host/tunnel-url", 2*time.Second); err == nil {
+		var out struct {
+			URL string `json:"url"`
+		}
+		if json.Unmarshal(b, &out) == nil && out.URL != "" {
+			return out.URL
 		}
 	}
 	return cfg.Tunnel.PublicURL
-}
-
-// becomeOwnerOf drops root to the owner of dir and makes it the working
-// directory: under systemd's DynamicUser the parents of the state directory are
-// closed to everyone but root.
-func becomeOwnerOf(dir string) error {
-	if os.Geteuid() != 0 {
-		return nil
-	}
-	info, err := os.Stat(dir)
-	if err != nil {
-		return fmt.Errorf("state directory: %w", err)
-	}
-	st, ok := info.Sys().(*syscall.Stat_t)
-	if !ok || st.Uid == 0 {
-		return nil
-	}
-	if err := os.Chdir(dir); err != nil {
-		return fmt.Errorf("state directory: %w", err)
-	}
-	stateDirFlag = "."
-	if err := syscall.Setgroups(nil); err != nil {
-		return fmt.Errorf("dropping privileges: %w", err)
-	}
-	if err := syscall.Setgid(int(st.Gid)); err != nil {
-		return fmt.Errorf("dropping privileges: %w", err)
-	}
-	if err := syscall.Setuid(int(st.Uid)); err != nil {
-		return fmt.Errorf("dropping privileges: %w", err)
-	}
-	return nil
 }

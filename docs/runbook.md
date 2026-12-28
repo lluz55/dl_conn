@@ -380,6 +380,10 @@ de estado do daemon (`--state-dir`, `link.stateDir`, `$STATE_DIRECTORY` ou a
 pasta do config). No NixOS o módulo instala `dl-conn-ctl` (com `sudo`), que já
 passa config, chave e estado.
 
+Tudo isso, mais o primeiro uso, as npubs e o diagnóstico, também está em
+`dl_conn admin tui` (no NixOS, `sudo dl-conn-ctl admin tui`). `dl_conn status`
+resume o estado sem abrir a tela.
+
 O estado fica em `link.json` (0600). Apagá-lo desconecta todos os aparelhos.
 
 Relays com rede restrita: `link.typedCodeRelays` troca onde o convite do código

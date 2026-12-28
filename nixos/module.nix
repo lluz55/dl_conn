@@ -181,8 +181,9 @@ in
       }
     ];
 
-    # "sudo dl-conn-ctl pair" and "sudo dl-conn-ctl devices list": the command
-    # line with the service's configuration, key and state.
+    # "sudo dl-conn-ctl admin tui", or "... pair" and "... devices list": the
+    # command line with the service's configuration, key and state. What writes
+    # the state goes on as the owner of the state directory.
     environment.systemPackages = [
       (pkgs.writeShellScriptBin "dl-conn-ctl" ''
         exec ${cfg.package}/bin/dl_conn "$@" \
