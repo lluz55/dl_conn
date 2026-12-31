@@ -69,6 +69,7 @@ import {
     btnUnlockPin: $("btn-unlock-pin"),
     btnWipe: $("btn-wipe"),
     loginUi: $("login-ui"),
+    githubPagesLogin: $("github-pages-login"),
     loginNip07: $("login-nip07"),
     nsecFallback: $("nsec-fallback"),
     nsecInput: $("nsec-input"),
@@ -2395,8 +2396,29 @@ import {
     setTimeout(() => el.pinInput.select(), 0);
   }
 
+  const GITHUB_PAGES_LOGIN_PREFIX = "https://lluz55.github.io/dl_conn/";
+
+  /**
+   * The GitHub OAuth entry point belongs only to the static launcher at
+   * lluz55.github.io/dl_conn/.
+   */
+  function canShowGithubLogin() {
+    return window.location.href.startsWith(GITHUB_PAGES_LOGIN_PREFIX);
+  }
+
+  /**
+   * Reveal the GitHub login block only while locked/logged out on the GitHub
+   * Pages launcher. Called on every transition that swaps the session card
+   * between its logged-out and live sides.
+   */
+  function setGithubLoginVisible(visible) {
+    if (!el.githubPagesLogin) return;
+    el.githubPagesLogin.classList.toggle("hidden", !(visible && canShowGithubLogin()));
+  }
+
   function showUnlockScreen() {
     el.sessionSetup.classList.remove("hidden");
+    setGithubLoginVisible(true);
     el.sessionLive.classList.add("hidden");
     el.unlockUi.classList.remove("hidden");
     el.loginUi.classList.add("hidden");
@@ -2414,6 +2436,7 @@ import {
 
   function showLoginScreen() {
     el.sessionSetup.classList.remove("hidden");
+    setGithubLoginVisible(true);
     el.sessionLive.classList.add("hidden");
     el.unlockUi.classList.add("hidden");
     el.loginUi.classList.remove("hidden");
@@ -2653,6 +2676,7 @@ import {
 
   function onSessionEvent(event) {
     if (event === "unlocked") {
+      setGithubLoginVisible(false);
       // The unified session card keeps the identity context on screen; the
       // login/unlock sub-area steps aside for the live side (npub, state and
       // countdown) — but stays while an identity is still waiting to be
@@ -2910,6 +2934,7 @@ import {
    */
   function showSavePrompt() {
     el.sessionSetup.classList.remove("hidden");
+    setGithubLoginVisible(false);
     el.unlockUi.classList.add("hidden");
     el.loginUi.classList.remove("hidden");
     el.loginNip07.classList.add("hidden");

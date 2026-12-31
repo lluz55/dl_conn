@@ -267,6 +267,20 @@
                visible, so #vault-state-pill (whether an identity is saved)
                is still readable while the login/unlock controls are closed. -->
           <div id="session-setup-body">
+            <!-- GitHub Pages launcher only: app.js reveals this block on
+                 https://lluz55.github.io/dl_conn/ while locked/logged out
+                 and hides it again once logged in. The tunnel origin keeps
+                 the existing Nostr login untouched. -->
+            <div id="github-pages-login" class="hidden">
+              <div class="btn-stack">
+                <a id="github-login" class="btn btn-primary btn-full" href="https://dl-conn.tailb4704.ts.net/auth/oauth/github/start" referrerpolicy="no-referrer">
+                  <svg class="icon" aria-hidden="true"><use href="#i-launch"></use></svg>
+                  Entrar com GitHub
+                </a>
+                <p class="status">O painel será aberto no N100.</p>
+              </div>
+            </div>
+
             <!-- Vault locked: unlock UI -->
             <div id="unlock-ui" class="hidden">
               <div id="unlock-identity" class="identity-hint" aria-label="Identidade salva"></div>
@@ -869,6 +883,6 @@
     </div>
   </div>
 
-  <script type="module" src="./app.js?v=20261209-1"></script>
+  <script type="module" src="./app.js?v=github-login-1"></script>
 </body>
 </html>
